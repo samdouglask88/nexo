@@ -41,7 +41,7 @@ function instructions(root, provider, event) {
   if (!step) return '';
   const state = read(path.join(root, '.trecho', `edit-${key}.json`));
   const existing = read(path.join(root, reviewFile(key)));
-  if (!state) return 'Trecho: ainda não há uma edição salva na caixa para revisar.';
+  if (!state) return 'Trecho: ainda não há uma edição salva nas linhas destacadas para revisar.';
   if (matches(existing, state)) return `Trecho: o resultado da revisão desta edição já está em ${path.join(root, reviewFile(key))}. Comunique esse resultado e explique a próxima ação.`;
   return [
     'O usuário pediu a revisão Trecho nesta conversa. Revise a alteração feita pelo usuário sem editar o código nem entregar a solução.',

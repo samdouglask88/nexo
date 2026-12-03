@@ -46,10 +46,17 @@ function register(root) {
     config.hooks.UserPromptSubmit = groups.filter(group => group.hooks.length);
     return [file, config];
   });
-  for (const [file, config] of entries) write(file, config);
+  let changed = false;
+  for (const [file, config] of entries) {
+    if (JSON.stringify(read(file)) !== JSON.stringify(config)) {
+      write(file, config);
+      changed = true;
+    }
+  }
   const ignore = path.join(root, '.trecho', '.gitignore');
   fs.mkdirSync(path.dirname(ignore), { recursive: true });
   if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, '*\n');
+  return changed;
 }
 
 module.exports = { register, write };

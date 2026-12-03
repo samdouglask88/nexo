@@ -5,17 +5,17 @@ O Trecho transforma uma tarefa do seu projeto em etapas de prática. O Codex ou 
 ## Instalação
 
 1. No VS Code, use **Extensions: Install from VSIX…** e selecione o arquivo `Trecho.vsix`.
-2. Abra uma pasta local confiável, com Node.js disponível no PATH. Na paleta de comandos, execute **Trecho: Configurar Codex e Claude Code**.
-3. Recarregue o VS Code. Se o Codex pedir para revisar o hook `UserPromptSubmit`, confira e aprove o hook Trecho. No CLI do Codex, isso fica em `/hooks`.
+2. Abra uma pasta local confiável, com Node.js disponível no PATH. O Trecho configura a integração no projeto quando o VS Code inicia.
+3. Se o Codex pedir para revisar o hook `UserPromptSubmit`, confira e aprove o hook Trecho. No CLI do Codex, isso fica em `/hooks`.
 
-O comando configura `.codex/hooks.json` e `.claude/settings.local.json` no projeto. Ele registra um caminho para a instalação local da extensão. Depois de atualizar ou reinstalar a extensão, execute a configuração novamente. Mantenha os arquivos com esses caminhos locais fora dos commits se o projeto for compartilhado.
+O Trecho configura `.codex/hooks.json` e `.claude/settings.local.json` no projeto e atualiza os caminhos quando a extensão muda de versão. O Codex pode exigir a aprovação do hook antes da primeira execução. Se a conversa já estava aberta quando o hook foi configurado, comece uma nova conversa. Mantenha os arquivos com esses caminhos locais fora dos commits se o projeto for compartilhado.
 
 ## Uso
 
 1. No chat do Codex ou Claude Code, escreva **modo treino: investiga [a tarefa]**.
-2. Use o link do relatório ou o comando **Trecho: Abrir relatório**. Escolha a etapa na lista. O arquivo abre com o bloco marcado.
+2. Quando o relatório for criado, o Trecho abre automaticamente a primeira etapa disponível e marca o bloco no arquivo. O link do chat e o comando **Trecho: Abrir relatório** continuam disponíveis para escolher outra etapa.
 3. Edite as linhas destacadas no próprio editor e salve com **Ctrl+S**.
-4. No mesmo chat, diga **ajustei**. Use **Trecho: Abrir relatório** para ver o feedback e, após aprovação, abrir a próxima etapa.
+4. No mesmo chat, diga **ajustei**. Após a aprovação, o Trecho abre automaticamente a próxima etapa. O comando **Trecho: Abrir relatório** mostra o feedback e a lista completa.
 
 Esta versão mantém uma tarefa ativa por pasta. Os registros de treino ficam em `.trecho/`. O destaque acompanha o tema do VS Code e cobre blocos de linhas inteiras. A revisão registra a mudança quando você salva o arquivo. Se um formatador modificar também linhas fora do bloco, peça à IA para atualizar o relatório antes de continuar.
 

@@ -185,10 +185,64 @@ function activate(context) {
   }));
   context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(guarded(saved)));
   context.subscriptions.push(vscode.window.onDidChangeVisibleTextEditors(decorate));
-  context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => {
-    active = undefined;
-    decorate();
-  }));
+  const watchers = new Map();
+  const autoOpen = guarded(async root => {
+    const task = taskAt(root);
+    if (!task) return;
+    const next = task.steps.findIndex((_, index) => !stateAt(root, task, index).approved);
+    if (next < 0) {
+      if (active?.root === root) {
+        active = undefined;
+        decorate();
+        void vscode.window.showInformationMessage('Trecho: tarefa concluída.');
+      }
+      return;
+    }
+    if (active?.root === root && active.task.id === task.id && active.index === next) return;
+    await open(root, task, next);
+  });
+  async function watch(root) {
+    if (watchers.has(root)) return;
+    const updated = register(root);
+    if (updated) {
+      void vscode.window.showInformationMessage(
+        'Trecho conectou este projeto ao Codex e ao Claude Code. Na primeira conversa, aprove o hook se o assistente solicitar.'
+      );
+    }
+    const watcher = vscode.workspace.createFileSystemWatcher(
+      new vscode.RelativePattern(root, '.trecho/*.json')
+    );
+    const onChange = uri => {
+      const name = path.basename(uri.fsPath);
+      if (name === 'task.json' || name.startsWith('review-')) void autoOpen(root);
+    };
+    watcher.onDidCreate(onChange);
+    watcher.onDidChange(onChange);
+    watcher.onDidDelete(onChange);
+    watchers.set(root, watcher);
+    await autoOpen(root);
+  }
+  const syncFolders = guarded(async () => {
+    const roots = new Set((vscode.workspace.workspaceFolders ?? [])
+      .filter(folder => folder.uri.scheme === 'file')
+      .map(folder => folder.uri.fsPath));
+    for (const [root, watcher] of watchers) {
+      if (!roots.has(root)) {
+        watcher.dispose();
+        watchers.delete(root);
+        if (active?.root === root) {
+          active = undefined;
+          decorate();
+        }
+      }
+    }
+    for (const root of roots) await watch(root);
+  });
+  context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(syncFolders));
+  context.subscriptions.push({ dispose: () => {
+    for (const watcher of watchers.values()) watcher.dispose();
+  } });
+  void syncFolders();
 }
 
 module.exports = { activate };

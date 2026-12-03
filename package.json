@@ -2,13 +2,13 @@
   "name": "trecho",
   "displayName": "Trecho",
   "publisher": "treino-local",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Pratique tarefas reais com Codex e Claude Code no VS Code.",
   "license": "MIT",
   "engines": { "vscode": "^1.90.0" },
   "categories": ["Other"],
   "main": "./extension.js",
-  "activationEvents": ["onUri"],
+  "activationEvents": ["onStartupFinished", "onUri"],
   "capabilities": { "untrustedWorkspaces": { "supported": false } },
   "contributes": {
     "commands": [
