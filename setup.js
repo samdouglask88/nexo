@@ -1,0 +1,55 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { read } = require('./hook');
+
+function write(file, data) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  fs.writeFileSync(temporary, JSON.stringify(data, null, 2) + '\n', 'utf8');
+  try {
+    fs.renameSync(temporary, file);
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
+}
+
+function register(root) {
+  const script = path.join(__dirname, 'hook.js');
+  const quote = value => "'" + value.replaceAll("'", "'\"'\"'") + "'";
+  const windowsQuote = value => '"' + value.replaceAll('\\', '/') + '"';
+  if (process.platform === 'win32' && /["%!`$\r\n]/.test(script + root)) {
+    throw new Error('Use um caminho de projeto sem %, !, aspas, crase ou cifrão para configurar o hook no Windows.');
+  }
+  const entries = [
+    ['.codex/hooks.json', {
+      type: 'command',
+      command: `node ${quote(script)} codex ${quote(root)}`,
+      commandWindows: `node ${windowsQuote(script)} codex ${windowsQuote(root)}`,
+      timeout: 5
+    }],
+    ['.claude/settings.local.json', {
+      type: 'command', command: 'node', args: [script, 'claude', root], timeout: 5
+    }]
+  ].map(([relative, handler]) => {
+    const file = path.join(root, relative);
+    const config = read(file) ?? {};
+    config.hooks ??= {};
+    const groups = config.hooks.UserPromptSubmit ??= [];
+    for (const group of groups) {
+      group.hooks = group.hooks.filter(hook =>
+        !(hook.command?.includes('hook.js') && hook.command.includes('treino-local.trecho')) &&
+        !hook.args?.some(arg => arg.includes('treino-local.trecho') && arg.endsWith('hook.js')));
+    }
+    const same = groups.some(group => group.hooks.some(hook => JSON.stringify(hook) === JSON.stringify(handler)));
+    if (!same) groups.push({ hooks: [handler] });
+    config.hooks.UserPromptSubmit = groups.filter(group => group.hooks.length);
+    return [file, config];
+  });
+  for (const [file, config] of entries) write(file, config);
+  const ignore = path.join(root, '.trecho', '.gitignore');
+  fs.mkdirSync(path.dirname(ignore), { recursive: true });
+  if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, '*\n');
+}
+
+module.exports = { register, write };
