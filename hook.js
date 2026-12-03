@@ -28,7 +28,7 @@ function instructions(root, provider, event) {
       'Formato: {"id":"identificador novo e único","owner":OWNER,"title":"título","report":"causa e comportamento esperado, sem entregar a correção","steps":[{"title":"objetivo","file":"caminho relativo","line":1,"original":"trecho literal inteiro","criteria":"critérios de revisão"}]}',
       `Use OWNER exatamente como este JSON: ${JSON.stringify(owner)}`,
       'Use linhas inteiras no campo original, sem incluir a quebra de linha final. Prefira trechos pequenos e distintos. Para etapas no mesmo arquivo, use blocos independentes.',
-      'No chat, apresente o relatório e faça links por etapa com vscode://treino-local.trecho/step/1, /step/2 etc. Inclua [Abrir relatório no VS Code](vscode://treino-local.trecho/report). Se o cliente não abrir o link, cite o comando Trecho: Abrir relatório. Peça que o usuário diga “ajustei” depois de salvar.'
+      'No chat, apresente o relatório e faça links por etapa com vscode://treino-local.trecho/step/1, /step/2 etc. Inclua [Abrir etapas no VS Code](vscode://treino-local.trecho/report). Se o cliente não abrir o link, cite o comando Trecho: Abrir relatório. A extensão destacará as linhas no arquivo original. Peça que o usuário edite ali, salve e diga “ajustei”.'
     ].join('\n');
   }
   if (!/^ajustei[.!\s]*$/i.test(prompt)) return '';
