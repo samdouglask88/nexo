@@ -2,7 +2,7 @@
   "name": "trecho",
   "displayName": "Trecho",
   "publisher": "treino-local",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Pratique tarefas reais com Codex e Claude Code no VS Code.",
   "license": "MIT",
   "engines": { "vscode": "^1.90.0" },
@@ -12,6 +12,7 @@
   "capabilities": { "untrustedWorkspaces": { "supported": false } },
   "contributes": {
     "commands": [
+      { "command": "trecho.start", "title": "Trecho: Iniciar pela conversa atual" },
       { "command": "trecho.report", "title": "Trecho: Abrir relatório" },
       { "command": "trecho.setup", "title": "Trecho: Configurar Codex e Claude Code" }
     ]

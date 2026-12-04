@@ -18,7 +18,6 @@ function activate(context) {
     overviewRulerLane: vscode.OverviewRulerLane.Right
   });
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
-  status.command = 'trecho.report';
   context.subscriptions.push(highlight, status);
   let active;
 
@@ -60,9 +59,11 @@ function activate(context) {
         )
       }] : []);
     }
-    if (!active) return status.hide();
-    status.text = `$(edit) Trecho ${active.index + 1}/${active.task.steps.length}`;
-    status.tooltip = 'Abrir etapas do Trecho';
+    status.text = active
+      ? `$(edit) Trecho ${active.index + 1}/${active.task.steps.length}`
+      : '$(play) Iniciar Trecho';
+    status.command = active ? 'trecho.report' : 'trecho.start';
+    status.tooltip = active ? 'Abrir etapas do Trecho' : 'Criar etapas a partir da conversa atual';
     status.show();
   }
   async function open(root, task, index) {
@@ -175,6 +176,26 @@ function activate(context) {
     register(root);
     void vscode.window.showInformationMessage('Trecho configurado. Recarregue o VS Code e comece a mensagem da task com “modo treino”.');
   })));
+  context.subscriptions.push(vscode.commands.registerCommand('trecho.start', guarded(async () => {
+    const root = await selectRoot();
+    if (!root) return;
+    const choice = await vscode.window.showInformationMessage(
+      'Usar a conversa atual para criar as etapas do Trecho?',
+      'Iniciar com Codex',
+      'Iniciar com Claude Code'
+    );
+    if (!choice) return;
+    register(root);
+    const prompt = 'modo treino: use o histórico desta conversa e a tarefa em discussão para criar as etapas no Trecho. Investigue o projeto se precisar. Não altere o código por mim.';
+    await vscode.env.clipboard.writeText(prompt);
+    const command = choice === 'Iniciar com Codex' ? 'chatgpt.openSidebar' : 'claude-vscode.focus';
+    try {
+      await vscode.commands.executeCommand(command);
+    } catch {
+      void vscode.window.showWarningMessage('Trecho: abra o chat do assistente escolhido no VS Code.');
+    }
+    void vscode.window.showInformationMessage('Mensagem pronta. Cole no mesmo chat e envie.');
+  })));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.report', guarded(report)));
   context.subscriptions.push(vscode.window.registerUriHandler({
     handleUri: guarded(async uri => {
@@ -242,6 +263,7 @@ function activate(context) {
   context.subscriptions.push({ dispose: () => {
     for (const watcher of watchers.values()) watcher.dispose();
   } });
+  decorate();
   void syncFolders();
 }
 

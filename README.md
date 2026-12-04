@@ -12,12 +12,14 @@ O Trecho configura `.codex/hooks.json` e `.claude/settings.local.json` no projet
 
 ## Uso
 
-1. No chat do Codex ou Claude Code, escreva **modo treino: investiga [a tarefa]**.
+1. Converse normalmente sobre a tarefa no Codex ou no Claude Code. Clique em **Iniciar Trecho** na barra inferior do VS Code e escolha o assistente. A extensão prepara uma mensagem e abre o chat. Cole a mensagem e envie na mesma conversa.
 2. Quando o relatório for criado, o Trecho abre automaticamente a primeira etapa disponível e marca o bloco no arquivo. O link do chat e o comando **Trecho: Abrir relatório** continuam disponíveis para escolher outra etapa.
 3. Edite as linhas destacadas no próprio editor e salve com **Ctrl+S**.
 4. No mesmo chat, diga **ajustei**. Após a aprovação, o Trecho abre automaticamente a próxima etapa. O comando **Trecho: Abrir relatório** mostra o feedback e a lista completa.
 
 Esta versão mantém uma tarefa ativa por pasta. Os registros de treino ficam em `.trecho/`. O destaque acompanha o tema do VS Code e cobre blocos de linhas inteiras. A revisão registra a mudança quando você salva o arquivo. Se um formatador modificar também linhas fora do bloco, peça à IA para atualizar o relatório antes de continuar.
+
+O botão Iniciar usa o histórico da conversa por meio do próprio assistente. A extensão não lê diretamente as mensagens do Codex ou do Claude Code.
 
 ## Desenvolvimento
 
