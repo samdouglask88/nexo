@@ -8,7 +8,7 @@ O Trecho transforma uma tarefa do seu projeto em etapas de prática. O Codex ou 
 2. Abra uma pasta local confiável, com Node.js disponível no PATH. O Trecho configura a integração no projeto quando o VS Code inicia.
 3. Se o Codex pedir para revisar o hook `UserPromptSubmit`, confira e aprove o hook Trecho. No CLI do Codex, isso fica em `/hooks`.
 
-O Trecho configura `.codex/hooks.json` e `.claude/settings.local.json` no projeto e atualiza os caminhos quando a extensão muda de versão. O Codex pode exigir a aprovação do hook antes da primeira execução. Se a conversa já estava aberta quando o hook foi configurado, comece uma nova conversa. Mantenha os arquivos com esses caminhos locais fora dos commits se o projeto for compartilhado.
+O Trecho configura `.codex/hooks.json` e `.claude/settings.local.json` no projeto. O script de integração fica em `.trecho/hook.js`, com caminho estável entre versões da extensão. O Codex pode exigir a aprovação do hook na primeira execução e quando a definição mudar. Se a conversa já estava aberta quando o hook foi configurado, comece uma nova conversa. Mantenha os arquivos com esses caminhos locais fora dos commits se o projeto for compartilhado.
 
 ## Uso
 
@@ -17,7 +17,7 @@ O Trecho configura `.codex/hooks.json` e `.claude/settings.local.json` no projet
 3. Edite as linhas destacadas no próprio editor e salve com **Ctrl+S**.
 4. No mesmo chat, diga **ajustei**. Após a aprovação, o Trecho abre automaticamente a próxima etapa. O comando **Trecho: Abrir relatório** mostra o feedback e a lista completa.
 
-Esta versão mantém uma tarefa ativa por pasta. Os registros de treino ficam em `.trecho/`. O destaque acompanha o tema do VS Code e cobre blocos de linhas inteiras. A revisão registra a mudança quando você salva o arquivo. Se um formatador modificar também linhas fora do bloco, peça à IA para atualizar o relatório antes de continuar.
+Esta versão mantém uma tarefa ativa por pasta. Os registros de treino ficam em `.trecho/`. O destaque forma um bloco arredondado com fundo translúcido e borda nas cores do tema do VS Code. A revisão registra a mudança quando você salva o arquivo. Se um formatador modificar também linhas fora do bloco, peça à IA para atualizar o relatório antes de continuar.
 
 O botão Iniciar usa o histórico da conversa por meio do próprio assistente. A extensão não lê diretamente as mensagens do Codex ou do Claude Code.
 

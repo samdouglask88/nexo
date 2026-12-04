@@ -8,17 +8,30 @@ const { register, write } = require('./setup');
 const normalize = text => text.replace(/\r\n/g, '\n');
 
 function activate(context) {
-  const highlight = vscode.window.createTextEditorDecorationType({
+  const frameStyle = {
     isWholeLine: true,
     backgroundColor: new vscode.ThemeColor('editor.wordHighlightBackground'),
-    borderColor: new vscode.ThemeColor('editorWidget.border'),
+    borderColor: new vscode.ThemeColor('focusBorder'),
     borderStyle: 'solid',
-    borderWidth: '1px',
     overviewRulerColor: new vscode.ThemeColor('editorOverviewRuler.findMatchForeground'),
     overviewRulerLane: vscode.OverviewRulerLane.Right
-  });
+  };
+  const frame = {
+    single: vscode.window.createTextEditorDecorationType({
+      ...frameStyle, borderWidth: '1px', borderRadius: '8px'
+    }),
+    top: vscode.window.createTextEditorDecorationType({
+      ...frameStyle, borderWidth: '1px 1px 0 1px', borderRadius: '8px 8px 0 0'
+    }),
+    middle: vscode.window.createTextEditorDecorationType({
+      ...frameStyle, borderWidth: '0 1px 0 1px'
+    }),
+    bottom: vscode.window.createTextEditorDecorationType({
+      ...frameStyle, borderWidth: '0 1px 1px 1px', borderRadius: '0 0 8px 8px'
+    })
+  };
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
-  context.subscriptions.push(highlight, status);
+  context.subscriptions.push(...Object.values(frame), status);
   let active;
 
   const guarded = callback => async (...args) => {
@@ -52,12 +65,27 @@ function activate(context) {
   function decorate() {
     for (const editor of vscode.window.visibleTextEditors) {
       const match = active && editor.document.uri.toString() === active.doc.uri.toString();
-      editor.setDecorations(highlight, match ? [{
-        range: active.range,
-        hoverMessage: new vscode.MarkdownString(
+      const segments = { single: [], top: [], middle: [], bottom: [] };
+      if (match) {
+        const first = active.range.start.line;
+        const last = active.range.end.character === 0 && active.range.end.line > first
+          ? active.range.end.line - 1 : active.range.end.line;
+        const hoverMessage = new vscode.MarkdownString(
           `**${active.step.title || 'Trecho'}**\n\n${active.step.criteria || ''}\n\nEdite estas linhas, salve e diga **ajustei** no mesmo chat.`
-        )
-      }] : []);
+        );
+        for (let line = first; line <= last; line++) {
+          const documentLine = editor.document.lineAt(line);
+          const range = documentLine.range.isEmpty
+            ? documentLine.rangeIncludingLineBreak : documentLine.range;
+          if (range.isEmpty) continue;
+          const part = first === last ? 'single' : line === first ? 'top'
+            : line === last ? 'bottom' : 'middle';
+          segments[part].push({ range, hoverMessage });
+        }
+      }
+      for (const [part, decoration] of Object.entries(frame)) {
+        editor.setDecorations(decoration, segments[part]);
+      }
     }
     status.text = active
       ? `$(edit) Trecho ${active.index + 1}/${active.task.steps.length}`

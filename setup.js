@@ -15,7 +15,19 @@ function write(file, data) {
 }
 
 function register(root) {
-  const script = path.join(__dirname, 'hook.js');
+  const stateDirectory = path.join(root, '.trecho');
+  fs.mkdirSync(stateDirectory, { recursive: true });
+  const script = path.join(stateDirectory, 'hook.js');
+  const bundledHook = fs.readFileSync(path.join(__dirname, 'hook.js'));
+  if (!fs.existsSync(script) || !fs.readFileSync(script).equals(bundledHook)) {
+    const temporary = `${script}.${randomUUID()}.tmp`;
+    fs.writeFileSync(temporary, bundledHook);
+    try {
+      fs.renameSync(temporary, script);
+    } finally {
+      fs.rmSync(temporary, { force: true });
+    }
+  }
   const quote = value => "'" + value.replaceAll("'", "'\"'\"'") + "'";
   const windowsQuote = value => '"' + value.replaceAll('\\', '/') + '"';
   if (process.platform === 'win32' && /["%!`$\r\n]/.test(script + root)) {
@@ -53,8 +65,7 @@ function register(root) {
       changed = true;
     }
   }
-  const ignore = path.join(root, '.trecho', '.gitignore');
-  fs.mkdirSync(path.dirname(ignore), { recursive: true });
+  const ignore = path.join(stateDirectory, '.gitignore');
   if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, '*\n');
   return changed;
 }
