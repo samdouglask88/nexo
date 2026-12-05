@@ -4,34 +4,75 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { read, matches, stepKey, reviewFile } = require('./hook');
 const { register, write } = require('./setup');
+const { lineChanges } = require('./diff');
 
 const normalize = text => text.replace(/\r\n/g, '\n');
 
 function activate(context) {
   const frameStyle = {
     isWholeLine: true,
-    backgroundColor: new vscode.ThemeColor('editor.wordHighlightBackground'),
-    borderColor: new vscode.ThemeColor('focusBorder'),
+    backgroundColor: new vscode.ThemeColor('editor.selectionBackground'),
+    borderColor: new vscode.ThemeColor('editor.wordHighlightStrongBackground'),
     borderStyle: 'solid',
     overviewRulerColor: new vscode.ThemeColor('editorOverviewRuler.findMatchForeground'),
     overviewRulerLane: vscode.OverviewRulerLane.Right
   };
   const frame = {
     single: vscode.window.createTextEditorDecorationType({
-      ...frameStyle, borderWidth: '1px', borderRadius: '8px'
+      ...frameStyle, borderWidth: '2px', borderRadius: '14px'
     }),
     top: vscode.window.createTextEditorDecorationType({
-      ...frameStyle, borderWidth: '1px 1px 0 1px', borderRadius: '8px 8px 0 0'
+      ...frameStyle, borderWidth: '2px 2px 0 2px', borderRadius: '14px 14px 0 0'
     }),
     middle: vscode.window.createTextEditorDecorationType({
-      ...frameStyle, borderWidth: '0 1px 0 1px'
+      ...frameStyle, borderWidth: '0 2px 0 2px'
     }),
     bottom: vscode.window.createTextEditorDecorationType({
-      ...frameStyle, borderWidth: '0 1px 1px 1px', borderRadius: '0 0 8px 8px'
+      ...frameStyle, borderWidth: '0 2px 2px 2px', borderRadius: '0 0 14px 14px'
     })
   };
+  const mark = (symbol, color, background) => vscode.window.createTextEditorDecorationType({
+    before: {
+      contentText: symbol,
+      color: new vscode.ThemeColor(color),
+      backgroundColor: new vscode.ThemeColor(background),
+      fontWeight: 'bold',
+      width: symbol.length === 1 ? '18px' : '28px',
+      margin: '0 8px 0 8px',
+      borderColor: new vscode.ThemeColor(color),
+      borderStyle: 'solid',
+      borderWidth: '1px',
+      borderRadius: '5px',
+      textDecoration: 'none'
+    }
+  });
+  const changeMarks = {
+    added: mark('+', 'gitDecoration.addedResourceForeground', 'diffEditor.insertedLineBackground'),
+    removed: mark('-', 'gitDecoration.deletedResourceForeground', 'diffEditor.removedLineBackground'),
+    replaced: mark('-+', 'gitDecoration.modifiedResourceForeground', 'diffEditor.insertedLineBackground')
+  };
+  const addedLine = vscode.window.createTextEditorDecorationType({
+    isWholeLine: true,
+    backgroundColor: new vscode.ThemeColor('diffEditor.insertedLineBackground'),
+    overviewRulerColor: new vscode.ThemeColor('gitDecoration.addedResourceForeground'),
+    overviewRulerLane: vscode.OverviewRulerLane.Right
+  });
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
-  context.subscriptions.push(...Object.values(frame), status);
+  const diffStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 99);
+  const codeLensChanged = new vscode.EventEmitter();
+  const snapshots = new Map();
+  context.subscriptions.push(...Object.values(frame), ...Object.values(changeMarks), addedLine,
+    status, diffStatus, codeLensChanged);
+  context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider('trecho-original', {
+    provideTextDocumentContent(uri) {
+      const content = snapshots.get(uri.toString());
+      if (content === undefined) throw new Error('O original desta etapa não está mais disponível.');
+      return content;
+    }
+  }));
+  context.subscriptions.push(vscode.workspace.onDidCloseTextDocument(doc => {
+    if (doc.uri.scheme === 'trecho-original') snapshots.delete(doc.uri.toString());
+  }));
   let active;
 
   const guarded = callback => async (...args) => {
@@ -62,16 +103,47 @@ function activate(context) {
     const review = read(path.join(root, reviewFile(key)));
     return { key, state, review, approved: matches(review, state) && review.result === 'approved' };
   }
+  function blockIn(doc) {
+    if (!active) return undefined;
+    const full = doc.getText();
+    if (!full.startsWith(active.prefix) || !full.endsWith(active.suffix) ||
+        full.length < active.prefix.length + active.suffix.length) return undefined;
+    const end = full.length - active.suffix.length;
+    return {
+      range: new vscode.Range(doc.positionAt(active.prefix.length), doc.positionAt(end)),
+      text: normalize(full.slice(active.prefix.length, end))
+    };
+  }
+  context.subscriptions.push(vscode.languages.registerCodeLensProvider({ scheme: 'file' }, {
+    onDidChangeCodeLenses: codeLensChanged.event,
+    provideCodeLenses(doc) {
+      if (!active || doc.uri.toString() !== active.doc.uri.toString()) return [];
+      const block = blockIn(doc);
+      if (!block) return [];
+      const changes = lineChanges(active.before, block.text);
+      const position = new vscode.Position(block.range.start.line, 0);
+      const range = new vscode.Range(position, position);
+      return [new vscode.CodeLens(range, {
+        title: `Trecho  ·  +${changes.added.length}  −${changes.removed.length}  ·  Ver comparação`,
+        command: 'trecho.diff'
+      })];
+    }
+  }));
   function decorate() {
+    let changes = active ? lineChanges(active.before, active.current) : { added: [], removed: [] };
     for (const editor of vscode.window.visibleTextEditors) {
       const match = active && editor.document.uri.toString() === active.doc.uri.toString();
       const segments = { single: [], top: [], middle: [], bottom: [] };
-      if (match) {
-        const first = active.range.start.line;
-        const last = active.range.end.character === 0 && active.range.end.line > first
-          ? active.range.end.line - 1 : active.range.end.line;
+      const markers = { added: [], removed: [], replaced: [] };
+      const inserted = [];
+      const block = match ? blockIn(editor.document) : undefined;
+      if (block) {
+        changes = lineChanges(active.before, block.text);
+        const first = block.range.start.line;
+        const last = block.range.end.character === 0 && block.range.end.line > first
+          ? block.range.end.line - 1 : block.range.end.line;
         const hoverMessage = new vscode.MarkdownString(
-          `**${active.step.title || 'Trecho'}**\n\n${active.step.criteria || ''}\n\nEdite estas linhas, salve e diga **ajustei** no mesmo chat.`
+          `**${active.step.title || 'Trecho'}**\n\n${active.step.criteria || ''}\n\nEdite estas linhas, salve e diga **ajustei** no mesmo chat. Use **Trecho: Ver alterações (+/-)** para comparar.`
         );
         for (let line = first; line <= last; line++) {
           const documentLine = editor.document.lineAt(line);
@@ -82,17 +154,57 @@ function activate(context) {
             : line === last ? 'bottom' : 'middle';
           segments[part].push({ range, hoverMessage });
         }
+        const removedAt = new Set(changes.removed.map(item => item.at));
+        const marked = new Set();
+        const markerRange = relative => {
+          const line = first + relative;
+          if (line < 0 || line >= editor.document.lineCount) return undefined;
+          const position = new vscode.Position(line, 0);
+          return new vscode.Range(position, position);
+        };
+        for (const line of changes.added) {
+          const range = markerRange(line);
+          if (!range) continue;
+          const kind = removedAt.has(line) ? 'replaced' : 'added';
+          markers[kind].push({ range, hoverMessage: new vscode.MarkdownString(
+            kind === 'replaced' ? 'Linha substituída. Abra **Trecho: Ver alterações (+/-)** para ver o original.' :
+              'Linha adicionada. Abra **Trecho: Ver alterações (+/-)** para comparar.'
+          ) });
+          inserted.push(editor.document.lineAt(first + line).range);
+          marked.add(line);
+        }
+        for (const line of removedAt) {
+          if (marked.has(line)) continue;
+          const anchor = Math.min(first + line, editor.document.lineCount - 1);
+          const range = markerRange(anchor - first);
+          if (range) markers.removed.push({ range, hoverMessage: new vscode.MarkdownString(
+            'Linha removida nesta posição. Abra **Trecho: Ver alterações (+/-)** para ver o texto apagado.'
+          ) });
+        }
       }
       for (const [part, decoration] of Object.entries(frame)) {
         editor.setDecorations(decoration, segments[part]);
       }
+      for (const [part, decoration] of Object.entries(changeMarks)) {
+        editor.setDecorations(decoration, markers[part]);
+      }
+      editor.setDecorations(addedLine, inserted);
     }
+    codeLensChanged.fire();
     status.text = active
       ? `$(edit) Trecho ${active.index + 1}/${active.task.steps.length}`
       : '$(play) Iniciar Trecho';
     status.command = active ? 'trecho.report' : 'trecho.start';
     status.tooltip = active ? 'Abrir etapas do Trecho' : 'Criar etapas a partir da conversa atual';
     status.show();
+    if (active) {
+      diffStatus.text = `$(diff) +${changes.added.length} -${changes.removed.length}`;
+      diffStatus.tooltip = changes.added.length || changes.removed.length
+        ? 'Comparar esta etapa com o código original'
+        : 'Nenhuma alteração ainda. Clique para abrir a comparação.';
+      diffStatus.command = 'trecho.diff';
+      diffStatus.show();
+    } else diffStatus.hide();
   }
   async function open(root, task, index) {
     const step = task.steps[index];
@@ -225,6 +337,20 @@ function activate(context) {
     void vscode.window.showInformationMessage('Mensagem pronta. Cole no mesmo chat e envie.');
   })));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.report', guarded(report)));
+  context.subscriptions.push(vscode.commands.registerCommand('trecho.diff', guarded(async () => {
+    if (!active) throw new Error('Abra uma etapa antes de comparar as alterações.');
+    const fileName = path.basename(active.doc.uri.fsPath);
+    const originalUri = vscode.Uri.from({
+      scheme: 'trecho-original', path: `/${active.key}/${fileName}`
+    });
+    const eol = active.doc.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
+    snapshots.set(originalUri.toString(),
+      active.prefix + active.before.replaceAll('\n', eol) + active.suffix);
+    await vscode.commands.executeCommand(
+      'vscode.diff', originalUri, active.doc.uri,
+      `Trecho: antes e depois — ${fileName}`, { preview: true, selection: active.range }
+    );
+  })));
   context.subscriptions.push(vscode.window.registerUriHandler({
     handleUri: guarded(async uri => {
       if (uri.path === '/report') return report();
@@ -233,6 +359,9 @@ function activate(context) {
     })
   }));
   context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(guarded(saved)));
+  context.subscriptions.push(vscode.workspace.onDidChangeTextDocument(event => {
+    if (active && event.document.uri.toString() === active.doc.uri.toString()) decorate();
+  }));
   context.subscriptions.push(vscode.window.onDidChangeVisibleTextEditors(decorate));
   const watchers = new Map();
   const autoOpen = guarded(async root => {

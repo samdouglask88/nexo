@@ -15,9 +15,10 @@ O Trecho configura `.codex/hooks.json` e `.claude/settings.local.json` no projet
 1. Converse normalmente sobre a tarefa no Codex ou no Claude Code. Clique em **Iniciar Trecho** na barra inferior do VS Code e escolha o assistente. A extensão prepara uma mensagem e abre o chat. Cole a mensagem e envie na mesma conversa.
 2. Quando o relatório for criado, o Trecho abre automaticamente a primeira etapa disponível e marca o bloco no arquivo. O link do chat e o comando **Trecho: Abrir relatório** continuam disponíveis para escolher outra etapa.
 3. Edite as linhas destacadas no próprio editor e salve com **Ctrl+S**.
-4. No mesmo chat, diga **ajustei**. Após a aprovação, o Trecho abre automaticamente a próxima etapa. O comando **Trecho: Abrir relatório** mostra o feedback e a lista completa.
+4. Acima do bloco, o resumo `+0 −0` abre a comparação com o original. Enquanto você edita, o Trecho mostra `+` nas linhas adicionadas, `-` no ponto das linhas removidas e `-+` quando uma linha foi substituída. As linhas adicionadas recebem a cor de diff do tema. O indicador `+N -M` na barra inferior também abre a comparação completa, inclusive o texto apagado; a edição continua no arquivo original.
+5. No mesmo chat, diga **ajustei**. Após a aprovação, o Trecho abre automaticamente a próxima etapa. O comando **Trecho: Abrir relatório** mostra o feedback e a lista completa.
 
-Esta versão mantém uma tarefa ativa por pasta. Os registros de treino ficam em `.trecho/`. O destaque forma um bloco arredondado com fundo translúcido e borda nas cores do tema do VS Code. A revisão registra a mudança quando você salva o arquivo. Se um formatador modificar também linhas fora do bloco, peça à IA para atualizar o relatório antes de continuar.
+Esta versão mantém uma tarefa ativa por pasta. Os registros de treino ficam em `.trecho/`. O destaque forma um bloco com cantos arredondados, fundo de seleção translúcido e borda de alto contraste nas cores do tema do VS Code. A revisão registra a mudança quando você salva o arquivo. Se um formatador modificar também linhas fora do bloco, peça à IA para atualizar o relatório antes de continuar.
 
 O botão Iniciar usa o histórico da conversa por meio do próprio assistente. A extensão não lê diretamente as mensagens do Codex ou do Claude Code.
 
@@ -32,6 +33,7 @@ code --extensionDevelopmentPath="." --new-window
 ```
 
 - `extension.js` lista as etapas, destaca o bloco no editor original e registra a edição salva.
+- `diff.js` compara as linhas da etapa original com a edição para marcar adições e remoções.
 - `setup.js` registra os hooks do Codex e do Claude Code na pasta do projeto.
 - `hook.js` envia ao chat as instruções de investigação e o contexto da revisão quando você diz **ajustei**.
 
