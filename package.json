@@ -2,7 +2,7 @@
   "name": "trecho",
   "displayName": "Trecho",
   "publisher": "treino-local",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "description": "Pratique tarefas reais com Codex e Claude Code no VS Code.",
   "license": "MIT",
   "engines": { "vscode": "^1.90.0" },

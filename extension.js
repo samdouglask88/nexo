@@ -48,8 +48,7 @@ function activate(context) {
   });
   const changeMarks = {
     added: mark('+', 'gitDecoration.addedResourceForeground', 'diffEditor.insertedLineBackground'),
-    removed: mark('-', 'gitDecoration.deletedResourceForeground', 'diffEditor.removedLineBackground'),
-    replaced: mark('-+', 'gitDecoration.modifiedResourceForeground', 'diffEditor.insertedLineBackground')
+    removed: mark('-', 'gitDecoration.deletedResourceForeground', 'diffEditor.removedLineBackground')
   };
   const addedLine = vscode.window.createTextEditorDecorationType({
     isWholeLine: true,
@@ -123,10 +122,27 @@ function activate(context) {
       const changes = lineChanges(active.before, block.text);
       const position = new vscode.Position(block.range.start.line, 0);
       const range = new vscode.Range(position, position);
-      return [new vscode.CodeLens(range, {
+      const lenses = [new vscode.CodeLens(range, {
         title: `Trecho  ·  +${changes.added.length}  −${changes.removed.length}  ·  Ver comparação`,
         command: 'trecho.diff'
       })];
+      const removedByLine = new Map();
+      for (const removed of changes.removed) {
+        const row = Math.min(block.range.start.line + removed.at, doc.lineCount - 1);
+        const group = removedByLine.get(row) ?? [];
+        group.push(removed.text.trim());
+        removedByLine.set(row, group);
+      }
+      for (const [row, lines] of removedByLine) {
+        const at = new vscode.Position(row, 0);
+        const preview = lines.length === 1 ? lines[0].slice(0, 100) || '(linha vazia)'
+          : `${lines.length} linhas removidas`;
+        lenses.push(new vscode.CodeLens(new vscode.Range(at, at), {
+          title: `− ${preview}`,
+          command: 'trecho.diff'
+        }));
+      }
+      return lenses;
     }
   }));
   function decorate() {
@@ -134,7 +150,7 @@ function activate(context) {
     for (const editor of vscode.window.visibleTextEditors) {
       const match = active && editor.document.uri.toString() === active.doc.uri.toString();
       const segments = { single: [], top: [], middle: [], bottom: [] };
-      const markers = { added: [], removed: [], replaced: [] };
+      const markers = { added: [], removed: [] };
       const inserted = [];
       const block = match ? blockIn(editor.document) : undefined;
       if (block) {
@@ -165,9 +181,8 @@ function activate(context) {
         for (const line of changes.added) {
           const range = markerRange(line);
           if (!range) continue;
-          const kind = removedAt.has(line) ? 'replaced' : 'added';
-          markers[kind].push({ range, hoverMessage: new vscode.MarkdownString(
-            kind === 'replaced' ? 'Linha substituída. Abra **Trecho: Ver alterações (+/-)** para ver o original.' :
+          markers.added.push({ range, hoverMessage: new vscode.MarkdownString(
+            removedAt.has(line) ? 'Linha nova após substituição. A linha antiga aparece acima como **−**.' :
               'Linha adicionada. Abra **Trecho: Ver alterações (+/-)** para comparar.'
           ) });
           inserted.push(editor.document.lineAt(first + line).range);
