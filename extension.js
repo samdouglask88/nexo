@@ -113,6 +113,11 @@ function activate(context) {
       text: normalize(full.slice(active.prefix.length, end))
     };
   }
+  function deletionAnchor(block, relative, doc) {
+    const count = block.text ? block.text.replace(/\n$/, '').split('\n').length : 0;
+    return Math.min(doc.lineCount - 1,
+      block.range.start.line + Math.min(relative, Math.max(0, count - 1)));
+  }
   context.subscriptions.push(vscode.languages.registerCodeLensProvider({ scheme: 'file' }, {
     onDidChangeCodeLenses: codeLensChanged.event,
     provideCodeLenses(doc) {
@@ -128,7 +133,7 @@ function activate(context) {
       })];
       const removedByLine = new Map();
       for (const removed of changes.removed) {
-        const row = Math.min(block.range.start.line + removed.at, doc.lineCount - 1);
+        const row = deletionAnchor(block, removed.at, doc);
         const group = removedByLine.get(row) ?? [];
         group.push(removed.text.trim());
         removedByLine.set(row, group);
@@ -190,7 +195,7 @@ function activate(context) {
         }
         for (const line of removedAt) {
           if (marked.has(line)) continue;
-          const anchor = Math.min(first + line, editor.document.lineCount - 1);
+          const anchor = deletionAnchor(block, line, editor.document);
           const range = markerRange(anchor - first);
           if (range) markers.removed.push({ range, hoverMessage: new vscode.MarkdownString(
             'Linha removida nesta posição. Abra **Trecho: Ver alterações (+/-)** para ver o texto apagado.'
