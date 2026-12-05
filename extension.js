@@ -48,7 +48,10 @@ function activate(context) {
   });
   const changeMarks = {
     added: mark('+', 'gitDecoration.addedResourceForeground', 'diffEditor.insertedLineBackground'),
-    removed: mark('-', 'gitDecoration.deletedResourceForeground', 'diffEditor.removedLineBackground')
+    removed: mark('-', 'gitDecoration.deletedResourceForeground', 'diffEditor.removedLineBackground'),
+    unchanged: vscode.window.createTextEditorDecorationType({
+      before: { contentText: ' ', width: '18px', margin: '0 8px 0 8px' }
+    })
   };
   const addedLine = vscode.window.createTextEditorDecorationType({
     isWholeLine: true,
@@ -127,8 +130,9 @@ function activate(context) {
       const changes = lineChanges(active.before, block.text);
       const position = new vscode.Position(block.range.start.line, 0);
       const range = new vscode.Range(position, position);
+      const title = (active.step.title || 'Etapa').slice(0, 58);
       const lenses = [new vscode.CodeLens(range, {
-        title: `Trecho  ·  +${changes.added.length}  −${changes.removed.length}  ·  Ver comparação`,
+        title: `${title}  ·  +${changes.added.length} −${changes.removed.length}  ·  Comparar com original`,
         command: 'trecho.diff'
       })];
       const removedByLine = new Map();
@@ -155,7 +159,7 @@ function activate(context) {
     for (const editor of vscode.window.visibleTextEditors) {
       const match = active && editor.document.uri.toString() === active.doc.uri.toString();
       const segments = { single: [], top: [], middle: [], bottom: [] };
-      const markers = { added: [], removed: [] };
+      const markers = { added: [], removed: [], unchanged: [] };
       const inserted = [];
       const block = match ? blockIn(editor.document) : undefined;
       if (block) {
@@ -180,8 +184,12 @@ function activate(context) {
         const markerRange = relative => {
           const line = first + relative;
           if (line < 0 || line >= editor.document.lineCount) return undefined;
-          const position = new vscode.Position(line, 0);
-          return new vscode.Range(position, position);
+          const textLine = editor.document.lineAt(line);
+          if (!textLine.range.isEmpty) {
+            return new vscode.Range(new vscode.Position(line, 0), new vscode.Position(line, 1));
+          }
+          return textLine.rangeIncludingLineBreak.isEmpty
+            ? undefined : textLine.rangeIncludingLineBreak;
         };
         for (const line of changes.added) {
           const range = markerRange(line);
@@ -197,9 +205,17 @@ function activate(context) {
           if (marked.has(line)) continue;
           const anchor = deletionAnchor(block, line, editor.document);
           const range = markerRange(anchor - first);
-          if (range) markers.removed.push({ range, hoverMessage: new vscode.MarkdownString(
-            'Linha removida nesta posição. Abra **Trecho: Ver alterações (+/-)** para ver o texto apagado.'
-          ) });
+          if (range) {
+            markers.removed.push({ range, hoverMessage: new vscode.MarkdownString(
+              'Linha removida nesta posição. Abra **Trecho: Ver alterações (+/-)** para ver o texto apagado.'
+            ) });
+            marked.add(anchor - first);
+          }
+        }
+        for (let line = first; line <= last; line++) {
+          if (marked.has(line - first)) continue;
+          const range = markerRange(line - first);
+          if (range) markers.unchanged.push(range);
         }
       }
       for (const [part, decoration] of Object.entries(frame)) {
