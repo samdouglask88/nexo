@@ -244,8 +244,8 @@ function activate(context) {
     status.text = active
       ? `$(edit) Trecho ${active.index + 1}/${active.task.steps.length}`
       : '$(play) Iniciar Trecho';
-    status.command = active ? 'trecho.report' : 'trecho.start';
-    status.tooltip = active ? 'Abrir etapas do Trecho' : 'Iniciar com conversa ou praticar sem IA';
+    status.command = 'trecho.menu';
+    status.tooltip = 'Abrir opções: dicas, prática sem IA e etapas';
     status.show();
     if (active) {
       diffStatus.text = `$(diff) +${changes.added.length} -${changes.removed.length}`;
@@ -476,6 +476,24 @@ function activate(context) {
   context.subscriptions.push(vscode.commands.registerCommand('trecho.local', guarded(async () => {
     const root = await selectRoot();
     if (root) await startLocal(root);
+  })));
+  context.subscriptions.push(vscode.commands.registerCommand('trecho.menu', guarded(async () => {
+    const choices = [
+      ...(active ? [{ label: '$(lightbulb) Dica e perguntas para pensar',
+        description: 'Abrir o balão desta etapa', command: 'trecho.reflect' }] : []),
+      ...(active && localTask(active.task) ? [{ label: '$(check) Conferir minha tentativa',
+        description: 'Verificar a edição salva', command: 'trecho.reviewLocal' }] : []),
+      { label: '$(edit) Praticar sem IA',
+        description: 'Usar um problema do VS Code ou selecionar linhas', command: 'trecho.local' },
+      { label: '$(comment-discussion) Iniciar com Codex ou Claude Code',
+        description: 'Criar etapas a partir da conversa', command: 'trecho.start' },
+      { label: '$(list-unordered) Abrir etapas',
+        description: 'Ver a tarefa atual', command: 'trecho.report' }
+    ];
+    const choice = await vscode.window.showQuickPick(choices, {
+      title: 'Trecho', placeHolder: 'Como você quer praticar?'
+    });
+    if (choice) await vscode.commands.executeCommand(choice.command);
   })));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.reviewLocal', guarded(async () => {
     if (!active || !localTask(active.task)) throw new Error('Abra uma etapa criada em “Praticar sem IA”.');

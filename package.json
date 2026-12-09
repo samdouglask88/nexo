@@ -2,7 +2,7 @@
   "name": "trecho",
   "displayName": "Trecho",
   "publisher": "treino-local",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Pratique correções reais com Codex, Claude Code ou sem IA no VS Code.",
   "license": "MIT",
   "engines": { "vscode": "^1.90.0" },
@@ -13,6 +13,7 @@
   "contributes": {
     "commands": [
       { "command": "trecho.start", "title": "Trecho: Iniciar prática" },
+      { "command": "trecho.menu", "title": "Trecho: Abrir opções" },
       { "command": "trecho.local", "title": "Trecho: Praticar sem IA" },
       { "command": "trecho.reflect", "title": "Trecho: Dica e perguntas para pensar" },
       { "command": "trecho.reviewLocal", "title": "Trecho: Conferir minha tentativa" },
