@@ -84,6 +84,37 @@ function activate(context) {
       'Qual condição ou valor causa o comportamento atual?',
       'Como você vai testar que a mudança resolveu o problema sem quebrar outro caso?'
     ];
+  const escapeMarkdown = value => String(value ?? '').replace(/[\\`*_{}\[\]()#+\-.!|>]/g, '\\$&');
+  function guideMarkdown() {
+    const { step, task, index } = active;
+    const questions = questionsFor(step).map((question, number) =>
+      `${number + 1}. ${escapeMarkdown(question)}`).join('\n');
+    const primary = ['[Anotar minha hipótese](command:trecho.hypothesis)'];
+    if (localTask(task)) primary.push('[Conferir tentativa](command:trecho.reviewLocal)');
+    const other = [
+      '[Praticar sem IA](command:trecho.local)',
+      '[Usar Codex ou Claude](command:trecho.start)',
+      '[Ver etapas](command:trecho.report)',
+      '[Comparar alterações](command:trecho.diff)'
+    ];
+    const markdown = new vscode.MarkdownString([
+      `### Trecho ${index + 1}/${task.steps.length} · ${escapeMarkdown(step.title || 'Etapa')}`,
+      `**Objetivo**  ${escapeMarkdown(step.criteria || 'Pratique neste bloco de código.')}`,
+      `**Pista**  ${escapeMarkdown(step.hint || 'Observe os dados de entrada e o comportamento atual.')}`,
+      '**Perguntas antes de editar**',
+      questions,
+      '---',
+      `**Próximo passo**  ${primary.join(' · ')}`,
+      `**Outras opções**  ${other.join(' · ')}`,
+      localTask(task) ? 'Edite o bloco, salve e confira sua tentativa.'
+        : 'Edite o bloco, salve e diga **ajustei** no mesmo chat.'
+    ].join('\n\n'));
+    markdown.isTrusted = { enabledCommands: [
+      'trecho.hypothesis', 'trecho.local', 'trecho.start', 'trecho.report',
+      'trecho.diff', 'trecho.reviewLocal'
+    ] };
+    return markdown;
+  }
 
   const guarded = callback => async (...args) => {
     try { await callback(...args); }
@@ -138,13 +169,13 @@ function activate(context) {
       const changes = lineChanges(active.before, block.text);
       const position = new vscode.Position(block.range.start.line, 0);
       const range = new vscode.Range(position, position);
-      const title = (active.step.title || 'Etapa').slice(0, 58);
+      const title = (active.step.title || 'Etapa').slice(0, 48);
       const lenses = [new vscode.CodeLens(range, {
-        title: `${title}  ·  +${changes.added.length} −${changes.removed.length}  ·  Comparar com original`,
-        command: 'trecho.diff'
+        title: `$(lightbulb) Trecho ${active.index + 1}/${active.task.steps.length} · ${title} · Abrir guia`,
+        command: 'trecho.guide'
       })];
       lenses.push(new vscode.CodeLens(range, {
-        title: '$(lightbulb) Dica e perguntas para pensar', command: 'trecho.reflect'
+        title: `$(diff) +${changes.added.length} −${changes.removed.length} · Comparar`, command: 'trecho.diff'
       }));
       if (localTask(active.task)) lenses.push(new vscode.CodeLens(range, {
         title: '$(check) Conferir minha tentativa', command: 'trecho.reviewLocal'
@@ -168,6 +199,16 @@ function activate(context) {
       return lenses;
     }
   }));
+  context.subscriptions.push(vscode.languages.registerHoverProvider({ scheme: 'file' }, {
+    provideHover(doc, position) {
+      if (!active || doc.uri.toString() !== active.doc.uri.toString()) return undefined;
+      const block = blockIn(doc);
+      if (!block || position.line < block.range.start.line || position.line > block.range.end.line ||
+          (position.line === block.range.start.line && position.character < block.range.start.character) ||
+          (position.line === block.range.end.line && position.character >= block.range.end.character)) return undefined;
+      return new vscode.Hover(guideMarkdown(), block.range);
+    }
+  }));
   function decorate() {
     let changes = active ? lineChanges(active.before, active.current) : { added: [], removed: [] };
     for (const editor of vscode.window.visibleTextEditors) {
@@ -181,9 +222,6 @@ function activate(context) {
         const first = block.range.start.line;
         const last = block.range.end.character === 0 && block.range.end.line > first
           ? block.range.end.line - 1 : block.range.end.line;
-        const hoverMessage = new vscode.MarkdownString(
-          `**${active.step.title || 'Trecho'}**\n\n${active.step.criteria || ''}\n\nAbra **Dica e perguntas para pensar** acima do bloco. Edite estas linhas e salve. ${localTask(active.task) ? 'Depois use **Conferir minha tentativa**.' : 'Depois diga **ajustei** no mesmo chat.'}`
-        );
         for (let line = first; line <= last; line++) {
           const documentLine = editor.document.lineAt(line);
           const range = documentLine.range.isEmpty
@@ -191,7 +229,7 @@ function activate(context) {
           if (range.isEmpty) continue;
           const part = first === last ? 'single' : line === first ? 'top'
             : line === last ? 'bottom' : 'middle';
-          segments[part].push({ range, hoverMessage });
+          segments[part].push({ range });
         }
         const removedAt = new Set(changes.removed.map(item => item.at));
         const marked = new Set();
@@ -242,10 +280,11 @@ function activate(context) {
     }
     codeLensChanged.fire();
     status.text = active
-      ? `$(edit) Trecho ${active.index + 1}/${active.task.steps.length}`
+      ? `$(lightbulb) Trecho ${active.index + 1}/${active.task.steps.length} · Guia`
       : '$(play) Iniciar Trecho';
-    status.command = 'trecho.menu';
-    status.tooltip = 'Abrir opções: dicas, prática sem IA e etapas';
+    status.command = active ? 'trecho.guide' : 'trecho.menu';
+    status.tooltip = active ? 'Abrir guia junto ao bloco: perguntas e prática sem IA'
+      : 'Iniciar prática com IA ou sem IA';
     status.show();
     if (active) {
       diffStatus.text = `$(diff) +${changes.added.length} -${changes.removed.length}`;
@@ -298,7 +337,7 @@ function activate(context) {
     editor.revealRange(range, vscode.TextEditorRevealType.InCenter);
     decorate();
     void vscode.window.showInformationMessage(
-      `Trecho marcado: ${step.title || step.file}. Abra “Dica e perguntas” acima do bloco. ${localTask(task) ? 'Depois de salvar, confira sua tentativa.' : 'Depois de salvar, diga “ajustei” no mesmo chat.'}`
+      `Trecho marcado: ${step.title || step.file}. Clique em “Abrir guia” acima do bloco ou em “Trecho · Guia” na barra inferior. ${localTask(task) ? 'Depois de salvar, confira sua tentativa.' : 'Depois de salvar, diga “ajustei” no mesmo chat.'}`
     );
   }
   async function report(index) {
@@ -382,19 +421,28 @@ function activate(context) {
     }
     if (doc.isDirty) throw new Error('Salve o arquivo antes de iniciar a prática.');
     const issues = diagnostics(doc).filter(item => item.severity <= vscode.DiagnosticSeverity.Warning);
+    const currentBlock = active?.doc.uri.toString() === doc.uri.toString() ? blockIn(doc) : undefined;
     let chosen;
     let objective;
     if (issues.length) {
-      chosen = await vscode.window.showQuickPick(issues.map((item, index) => ({
+      const options = issues.map((item, index) => ({
         label: `Linha ${item.range.start.line + 1}: ${item.message.slice(0, 90)}`,
         description: item.source || 'Diagnóstico do VS Code',
         detail: 'Praticar uma correção indicada pelo editor', index
-      })), { title: 'Praticar sem IA', placeHolder: 'Escolha um problema real do arquivo aberto' });
-      if (!chosen) return;
-      chosen = issues[chosen.index];
-    } else {
-      if (editor.selection.isEmpty) {
-        throw new Error('Este arquivo não tem problemas detectados. Selecione algumas linhas e tente de novo para definir um objetivo próprio.');
+      }));
+      if (currentBlock || !editor.selection.isEmpty) options.push({
+        label: '$(edit) Usar o trecho marcado com meu objetivo',
+        detail: 'Praticar sem depender de um aviso do editor', own: true
+      });
+      const picked = await vscode.window.showQuickPick(options, {
+        title: 'Praticar sem IA', placeHolder: 'Escolha um aviso ou use o trecho marcado'
+      });
+      if (!picked) return;
+      if (!picked.own) chosen = issues[picked.index];
+    }
+    if (!chosen) {
+      if (editor.selection.isEmpty && !currentBlock) {
+        throw new Error('Este arquivo não tem um trecho selecionado. Selecione algumas linhas e tente de novo.');
       }
       objective = await vscode.window.showInputBox({
         title: 'Praticar sem IA', prompt: 'Que comportamento você quer corrigir neste trecho?',
@@ -410,8 +458,10 @@ function activate(context) {
       );
       if (replace !== 'Substituir tarefa') return;
     }
-    const from = chosen ? chosen.range.start.line : editor.selection.start.line;
-    const to = chosen ? chosen.range.end.line : editor.selection.end.line;
+    const from = chosen ? chosen.range.start.line : editor.selection.isEmpty
+      ? currentBlock.range.start.line : editor.selection.start.line;
+    const to = chosen ? chosen.range.end.line : editor.selection.isEmpty
+      ? currentBlock.range.end.line : editor.selection.end.line;
     const first = Math.max(0, from - (chosen ? 1 : 0));
     const last = Math.min(doc.lineCount - 1, to + (chosen ? 1 : 0));
     if (last - first > 19) throw new Error('Selecione no máximo 20 linhas para esta prática.');
@@ -449,21 +499,20 @@ function activate(context) {
     write(path.join(root, '.trecho/task.json'), task);
     await open(root, task, 0);
   }
+  context.subscriptions.push(vscode.commands.registerCommand('trecho.guide', guarded(async () => {
+    if (!active) throw new Error('Abra uma etapa para ver o guia.');
+    const block = blockIn(active.doc);
+    if (!block) throw new Error('O trecho mudou fora das linhas marcadas. Reabra a etapa.');
+    const cursor = new vscode.Range(block.range.start, block.range.start);
+    const editor = await vscode.window.showTextDocument(active.doc, { selection: cursor, preview: false });
+    editor.revealRange(block.range, vscode.TextEditorRevealType.InCenter);
+    await vscode.commands.executeCommand('editor.action.showHover');
+  })));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.reflect', guarded(async () => {
-    if (!active) throw new Error('Abra uma etapa para ver as perguntas.');
-    const step = active.step;
-    const items = [
-      { label: '$(lightbulb) Pista', detail: step.hint || step.criteria || 'Observe o comportamento e os dados de entrada.' },
-      ...questionsFor(step).map((question, index) => ({
-        label: `$(question) Pergunta ${index + 1}`, detail: question
-      })),
-      { label: '$(edit) Anotar minha hipótese', detail: 'Registre o que você pretende mudar antes de editar.', write: true }
-    ];
-    const selection = await vscode.window.showQuickPick(items, {
-      title: step.title || 'Trecho', placeHolder: 'Pense na causa antes de alterar o código',
-      matchOnDetail: true
-    });
-    if (!selection?.write) return;
+    await vscode.commands.executeCommand('trecho.guide');
+  })));
+  context.subscriptions.push(vscode.commands.registerCommand('trecho.hypothesis', guarded(async () => {
+    if (!active) throw new Error('Abra uma etapa para anotar sua hipótese.');
     const answer = await vscode.window.showInputBox({
       title: 'Sua hipótese', prompt: 'O que você pretende mudar e por quê?', ignoreFocusOut: true
     });
@@ -479,8 +528,8 @@ function activate(context) {
   })));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.menu', guarded(async () => {
     const choices = [
-      ...(active ? [{ label: '$(lightbulb) Dica e perguntas para pensar',
-        description: 'Abrir o balão desta etapa', command: 'trecho.reflect' }] : []),
+      ...(active ? [{ label: '$(lightbulb) Abrir guia da etapa',
+        description: 'Pista, perguntas e ações junto ao código', command: 'trecho.guide' }] : []),
       ...(active && localTask(active.task) ? [{ label: '$(check) Conferir minha tentativa',
         description: 'Verificar a edição salva', command: 'trecho.reviewLocal' }] : []),
       { label: '$(edit) Praticar sem IA',
