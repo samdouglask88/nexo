@@ -1,6 +1,6 @@
 # Trecho
 
-O Trecho transforma uma tarefa do seu projeto em etapas de prática. O Codex ou Claude Code investiga o problema e indica os blocos envolvidos. A extensão destaca as linhas no arquivo original, seguindo as cores do tema do VS Code. Você edita ali e recebe feedback no mesmo chat.
+O Trecho transforma uma tarefa do seu projeto em etapas de prática. O Codex ou Claude Code pode investigar o problema, ou você pode começar sem IA a partir de um aviso do VS Code. A extensão destaca as linhas no arquivo original, seguindo as cores do tema. Você edita ali e recebe perguntas para pensar antes de mudar o código.
 
 ## Instalação
 
@@ -14,9 +14,15 @@ O Trecho configura `.codex/hooks.json` e `.claude/settings.local.json` no projet
 
 1. Converse normalmente sobre a tarefa no Codex ou no Claude Code. Clique em **Iniciar Trecho** na barra inferior do VS Code e escolha o assistente. A extensão prepara uma mensagem e abre o chat. Cole a mensagem e envie na mesma conversa.
 2. Quando o relatório for criado, o Trecho abre automaticamente a primeira etapa disponível e marca o bloco no arquivo. O link do chat e o comando **Trecho: Abrir relatório** continuam disponíveis para escolher outra etapa.
-3. Edite as linhas destacadas no próprio editor e salve com **Ctrl+S**.
+3. Clique em **Dica e perguntas para pensar** acima do bloco. O balão mostra uma pista e perguntas sobre causa, mudança e teste. Você pode anotar sua hipótese. Edite as linhas destacadas no próprio editor e salve com **Ctrl+S**.
 4. Acima do bloco, o nome da etapa e o resumo `+0 −0` abrem a comparação com o original. O bloco reserva uma coluna para os sinais sem encostar o código na borda. Enquanto você edita, o Trecho mostra `+` nas linhas novas e `−` nas removidas. Numa substituição, a linha antiga aparece acima com `−` e a nova recebe `+`. As linhas adicionadas usam a cor de diff do tema. O indicador `+N -M` na barra inferior também abre a comparação completa; a edição continua no arquivo original.
 5. No mesmo chat, diga **ajustei**. Após a aprovação, o Trecho abre automaticamente a próxima etapa. O comando **Trecho: Abrir relatório** mostra o feedback e a lista completa.
+
+### Praticar sem IA
+
+Abra um arquivo, clique em **Iniciar Trecho** e escolha **Praticar sem IA**. Se o VS Code apontar erros ou avisos, selecione um deles. O Trecho usa a mensagem do diagnóstico e, quando existir, o título de uma correção rápida como pista. Ele nunca aplica a correção por você. Se não houver diagnósticos, selecione até 20 linhas e descreva seu objetivo; nesse caso, a pista vem do objetivo que você escreveu.
+
+Depois de editar e salvar, clique em **Conferir minha tentativa** acima do bloco. Para diagnósticos, o Trecho verifica se o aviso desapareceu e se não surgiu um novo erro no bloco. Para um objetivo escrito por você, a conferência é uma autoavaliação: teste o comportamento e confirme o resultado. A verificação de diagnósticos não substitui os testes do projeto.
 
 Esta versão mantém uma tarefa ativa por pasta. Os registros de treino ficam em `.trecho/`. O destaque forma um bloco com cantos arredondados, fundo de seleção translúcido e borda de alto contraste nas cores do tema do VS Code. A revisão registra a mudança quando você salva o arquivo. Se um formatador modificar também linhas fora do bloco, peça à IA para atualizar o relatório antes de continuar.
 
@@ -32,7 +38,7 @@ Para abrir uma instância de desenvolvimento, rode o comando abaixo na raiz dest
 code --extensionDevelopmentPath="." --new-window
 ```
 
-- `extension.js` lista as etapas, destaca o bloco no editor original e registra a edição salva.
+- `extension.js` lista as etapas, destaca o bloco no editor original, mostra as perguntas, oferece prática local e registra a edição salva.
 - `diff.js` compara as linhas da etapa original com a edição para marcar adições e remoções.
 - `setup.js` registra os hooks do Codex e do Claude Code na pasta do projeto.
 - `hook.js` envia ao chat as instruções de investigação e o contexto da revisão quando você diz **ajustei**.

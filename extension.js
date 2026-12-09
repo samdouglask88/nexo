@@ -76,6 +76,14 @@ function activate(context) {
     if (doc.uri.scheme === 'trecho-original') snapshots.delete(doc.uri.toString());
   }));
   let active;
+  const localTask = task => task?.owner?.provider === 'local';
+  const questionsFor = step => Array.isArray(step.questions) && step.questions.length
+    ? step.questions.filter(question => typeof question === 'string' && question.trim()).slice(0, 4)
+    : [
+      `O que ${step.title || 'este trecho'} deveria fazer neste caso?`,
+      'Qual condição ou valor causa o comportamento atual?',
+      'Como você vai testar que a mudança resolveu o problema sem quebrar outro caso?'
+    ];
 
   const guarded = callback => async (...args) => {
     try { await callback(...args); }
@@ -135,6 +143,12 @@ function activate(context) {
         title: `${title}  ·  +${changes.added.length} −${changes.removed.length}  ·  Comparar com original`,
         command: 'trecho.diff'
       })];
+      lenses.push(new vscode.CodeLens(range, {
+        title: '$(lightbulb) Dica e perguntas para pensar', command: 'trecho.reflect'
+      }));
+      if (localTask(active.task)) lenses.push(new vscode.CodeLens(range, {
+        title: '$(check) Conferir minha tentativa', command: 'trecho.reviewLocal'
+      }));
       const removedByLine = new Map();
       for (const removed of changes.removed) {
         const row = deletionAnchor(block, removed.at, doc);
@@ -168,7 +182,7 @@ function activate(context) {
         const last = block.range.end.character === 0 && block.range.end.line > first
           ? block.range.end.line - 1 : block.range.end.line;
         const hoverMessage = new vscode.MarkdownString(
-          `**${active.step.title || 'Trecho'}**\n\n${active.step.criteria || ''}\n\nEdite estas linhas, salve e diga **ajustei** no mesmo chat. Use **Trecho: Ver alterações (+/-)** para comparar.`
+          `**${active.step.title || 'Trecho'}**\n\n${active.step.criteria || ''}\n\nAbra **Dica e perguntas para pensar** acima do bloco. Edite estas linhas e salve. ${localTask(active.task) ? 'Depois use **Conferir minha tentativa**.' : 'Depois diga **ajustei** no mesmo chat.'}`
         );
         for (let line = first; line <= last; line++) {
           const documentLine = editor.document.lineAt(line);
@@ -231,7 +245,7 @@ function activate(context) {
       ? `$(edit) Trecho ${active.index + 1}/${active.task.steps.length}`
       : '$(play) Iniciar Trecho';
     status.command = active ? 'trecho.report' : 'trecho.start';
-    status.tooltip = active ? 'Abrir etapas do Trecho' : 'Criar etapas a partir da conversa atual';
+    status.tooltip = active ? 'Abrir etapas do Trecho' : 'Iniciar com conversa ou praticar sem IA';
     status.show();
     if (active) {
       diffStatus.text = `$(diff) +${changes.added.length} -${changes.removed.length}`;
@@ -284,7 +298,7 @@ function activate(context) {
     editor.revealRange(range, vscode.TextEditorRevealType.InCenter);
     decorate();
     void vscode.window.showInformationMessage(
-      `Trecho marcado: ${step.title || step.file}. Edite as linhas destacadas, salve e diga “ajustei” no mesmo chat.`
+      `Trecho marcado: ${step.title || step.file}. Abra “Dica e perguntas” acima do bloco. ${localTask(task) ? 'Depois de salvar, confira sua tentativa.' : 'Depois de salvar, diga “ajustei” no mesmo chat.'}`
     );
   }
   async function report(index) {
@@ -292,7 +306,7 @@ function activate(context) {
     if (!root) return;
     const task = taskAt(root);
     if (!task) {
-      void vscode.window.showInformationMessage('Nenhuma tarefa Trecho aberta. No chat, comece a solicitação com “modo treino”.');
+      void vscode.window.showInformationMessage('Nenhuma tarefa Trecho aberta. Use Iniciar Trecho na barra inferior.');
       return;
     }
     if (Number.isInteger(index)) return open(root, task, index);
@@ -344,8 +358,159 @@ function activate(context) {
     });
     write(path.join(active.root, '.trecho/active.json'), { taskId: active.task.id, index: active.index });
     decorate();
-    void vscode.window.showInformationMessage('Trecho salvo. Diga “ajustei” no mesmo chat.');
+    void vscode.window.showInformationMessage(localTask(active.task)
+      ? 'Trecho salvo. Clique em “Conferir minha tentativa” acima do bloco.'
+      : 'Trecho salvo. Diga “ajustei” no mesmo chat.');
   }
+  function diagnostics(doc) {
+    return vscode.languages.getDiagnostics(doc.uri) ?? [];
+  }
+  function diagnosticId(item) {
+    return JSON.stringify([String(item.source ?? ''), String(item.code?.value ?? item.code ?? ''), item.message]);
+  }
+  async function startLocal(root) {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || editor.document.uri.scheme !== 'file') {
+      throw new Error('Abra um arquivo do projeto para praticar sem IA.');
+    }
+    const doc = editor.document;
+    const realRoot = fs.realpathSync(root);
+    const file = fs.realpathSync(doc.uri.fsPath);
+    const relative = path.relative(realRoot, file);
+    if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
+      throw new Error('O arquivo aberto precisa estar dentro da pasta escolhida.');
+    }
+    if (doc.isDirty) throw new Error('Salve o arquivo antes de iniciar a prática.');
+    const issues = diagnostics(doc).filter(item => item.severity <= vscode.DiagnosticSeverity.Warning);
+    let chosen;
+    let objective;
+    if (issues.length) {
+      chosen = await vscode.window.showQuickPick(issues.map((item, index) => ({
+        label: `Linha ${item.range.start.line + 1}: ${item.message.slice(0, 90)}`,
+        description: item.source || 'Diagnóstico do VS Code',
+        detail: 'Praticar uma correção indicada pelo editor', index
+      })), { title: 'Praticar sem IA', placeHolder: 'Escolha um problema real do arquivo aberto' });
+      if (!chosen) return;
+      chosen = issues[chosen.index];
+    } else {
+      if (editor.selection.isEmpty) {
+        throw new Error('Este arquivo não tem problemas detectados. Selecione algumas linhas e tente de novo para definir um objetivo próprio.');
+      }
+      objective = await vscode.window.showInputBox({
+        title: 'Praticar sem IA', prompt: 'Que comportamento você quer corrigir neste trecho?',
+        placeHolder: 'Ex.: rejeitar datas com ano zero', ignoreFocusOut: true
+      });
+      if (!objective?.trim()) return;
+    }
+    const existing = taskAt(root);
+    if (existing && existing.steps.some((_, index) => !stateAt(root, existing, index).approved)) {
+      const replace = await vscode.window.showWarningMessage(
+        'Há uma tarefa Trecho em andamento nesta pasta. Substituir por esta prática?',
+        { modal: true }, 'Substituir tarefa'
+      );
+      if (replace !== 'Substituir tarefa') return;
+    }
+    const from = chosen ? chosen.range.start.line : editor.selection.start.line;
+    const to = chosen ? chosen.range.end.line : editor.selection.end.line;
+    const first = Math.max(0, from - (chosen ? 1 : 0));
+    const last = Math.min(doc.lineCount - 1, to + (chosen ? 1 : 0));
+    if (last - first > 19) throw new Error('Selecione no máximo 20 linhas para esta prática.');
+    const lines = normalize(doc.getText()).split('\n');
+    const original = lines.slice(first, last + 1).join('\n');
+    let hint = objective?.trim();
+    if (chosen) {
+      hint = chosen.message;
+      try {
+        const actions = await vscode.commands.executeCommand('vscode.executeCodeActionProvider', doc.uri, chosen.range, vscode.CodeActionKind.QuickFix);
+        const useful = actions?.find(action => action.title && !/disable|ignore|suppress|desativ|ignorar/i.test(action.title));
+        if (useful) hint = `${chosen.message} Direção sugerida pelo editor: ${useful.title}.`;
+      } catch { /* Algumas extensões não oferecem correções rápidas. */ }
+    }
+    const title = chosen ? `Investigar problema na linha ${from + 1}` : objective.trim().slice(0, 80);
+    const task = {
+      id: randomUUID(), owner: { provider: 'local', session: null }, title,
+      report: chosen ? `Problema apontado pelo VS Code: ${chosen.message}` : `Objetivo definido por você: ${objective.trim()}`,
+      steps: [{
+        title, file: relative.replaceAll(path.sep, '/'), line: first + 1, original,
+        criteria: chosen ? 'O problema apontado pelo VS Code desaparece após salvar, sem novos erros neste bloco.'
+          : `Confira manualmente se o trecho atende ao objetivo: ${objective.trim()}`,
+        hint, questions: [
+          'Que entrada ou condição faz este problema aparecer?',
+          'Qual é a menor mudança que resolve a causa, em vez de apenas esconder o aviso?',
+          'Como você pode testar o caso corrigido e um caso que já funcionava?'
+        ],
+        ...(chosen ? {
+          diagnostic: diagnosticId(chosen),
+          existingErrors: issues.filter(item => item.severity === vscode.DiagnosticSeverity.Error &&
+            item.range.start.line >= first && item.range.start.line <= last).map(diagnosticId)
+        } : {})
+      }]
+    };
+    write(path.join(root, '.trecho/task.json'), task);
+    await open(root, task, 0);
+  }
+  context.subscriptions.push(vscode.commands.registerCommand('trecho.reflect', guarded(async () => {
+    if (!active) throw new Error('Abra uma etapa para ver as perguntas.');
+    const step = active.step;
+    const items = [
+      { label: '$(lightbulb) Pista', detail: step.hint || step.criteria || 'Observe o comportamento e os dados de entrada.' },
+      ...questionsFor(step).map((question, index) => ({
+        label: `$(question) Pergunta ${index + 1}`, detail: question
+      })),
+      { label: '$(edit) Anotar minha hipótese', detail: 'Registre o que você pretende mudar antes de editar.', write: true }
+    ];
+    const selection = await vscode.window.showQuickPick(items, {
+      title: step.title || 'Trecho', placeHolder: 'Pense na causa antes de alterar o código',
+      matchOnDetail: true
+    });
+    if (!selection?.write) return;
+    const answer = await vscode.window.showInputBox({
+      title: 'Sua hipótese', prompt: 'O que você pretende mudar e por quê?', ignoreFocusOut: true
+    });
+    if (!answer?.trim()) return;
+    write(path.join(active.root, '.trecho', `reflection-${active.key}.json`), {
+      taskId: active.task.id, answer: answer.trim()
+    });
+    void vscode.window.showInformationMessage('Hipótese anotada. Agora experimente no bloco destacado.');
+  })));
+  context.subscriptions.push(vscode.commands.registerCommand('trecho.local', guarded(async () => {
+    const root = await selectRoot();
+    if (root) await startLocal(root);
+  })));
+  context.subscriptions.push(vscode.commands.registerCommand('trecho.reviewLocal', guarded(async () => {
+    if (!active || !localTask(active.task)) throw new Error('Abra uma etapa criada em “Praticar sem IA”.');
+    const { state } = stateAt(active.root, active.task, active.index);
+    if (!state || state.after === state.before) throw new Error('Faça uma alteração e salve o arquivo antes de conferir.');
+    let feedback;
+    let result;
+    if (active.step.diagnostic) {
+      const current = diagnostics(active.doc);
+      const block = blockIn(active.doc);
+      if (!block) throw new Error('O trecho mudou fora das linhas marcadas. Salve ou reabra a etapa.');
+      const withinBlock = item => item.range.start.line >= block.range.start.line &&
+        item.range.start.line <= block.range.end.line;
+      const same = current.find(item => withinBlock(item) && diagnosticId(item) === active.step.diagnostic);
+      const existingErrors = new Set(active.step.existingErrors ?? []);
+      const newError = current.find(item => item.severity === vscode.DiagnosticSeverity.Error &&
+        withinBlock(item) && !existingErrors.has(diagnosticId(item)));
+      result = same || newError ? 'retry' : 'approved';
+      feedback = same ? `O aviso ainda aparece na linha ${same.range.start.line + 1}: ${same.message}`
+        : newError ? `Apareceu um erro no bloco: ${newError.message}`
+          : 'O aviso desapareceu e não há novos erros no bloco. Confira também o comportamento em execução.';
+    } else {
+      const choice = await vscode.window.showQuickPick([
+        { label: 'Ainda preciso ajustar', result: 'retry' },
+        { label: 'Testei o objetivo e funcionou', result: 'approved' }
+      ], { title: 'Autoavaliação', placeHolder: active.step.criteria });
+      if (!choice) return;
+      result = choice.result;
+      feedback = result === 'approved' ? 'Etapa concluída por autoavaliação. O Trecho não executou testes.'
+        : 'Continue ajustando e confira novamente.';
+    }
+    write(path.join(active.root, reviewFile(active.key)), { revision: state.revision, result, feedback });
+    void vscode.window.showInformationMessage(`Trecho: ${feedback}`);
+    if (result === 'approved') await autoOpen(active.root);
+  })));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.setup', guarded(async () => {
     const root = await selectRoot();
     if (!root) return;
@@ -356,11 +521,13 @@ function activate(context) {
     const root = await selectRoot();
     if (!root) return;
     const choice = await vscode.window.showInformationMessage(
-      'Usar a conversa atual para criar as etapas do Trecho?',
+      'Como você quer praticar com o Trecho?',
       'Iniciar com Codex',
-      'Iniciar com Claude Code'
+      'Iniciar com Claude Code',
+      'Praticar sem IA'
     );
     if (!choice) return;
+    if (choice === 'Praticar sem IA') return startLocal(root);
     register(root);
     const prompt = 'modo treino: use o histórico desta conversa e a tarefa em discussão para criar as etapas no Trecho. Investigue o projeto se precisar. Não altere o código por mim.';
     await vscode.env.clipboard.writeText(prompt);
