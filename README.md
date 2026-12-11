@@ -1,8 +1,25 @@
 # Trecho
 
-O Trecho ensina as decisões por trás do código que o Codex ou o Claude Code escreve. Use em uma tarefa real ou em um exercício de LeetCode. O guia acompanha o trecho marcado no VS Code com perguntas, explicação e comparação de código.
+O Trecho ensina as decisões por trás do código que o Codex ou o Claude Code escreve. Use em uma tarefa real ou em um exercício de LeetCode.
 
-## Instalação
+## Skill Trecho
+
+A skill conduz o estudo no mesmo chat da tarefa. A IA faz uma pergunta de cada vez e espera sua ideia, um pedido de pista ou um sinal para implementar. Depois, ela escreve o código e explica o que mudou e como verificou o resultado.
+
+Copie a [pasta `skills/trecho`](skills/trecho) para o diretório de skills do seu assistente.
+
+| Assistente | Caminho do arquivo | Como chamar |
+| --- | --- | --- |
+| Codex | `~/.agents/skills/trecho/SKILL.md` | `$trecho` |
+| Claude Code | `~/.claude/skills/trecho/SKILL.md` | `/trecho` |
+
+Você também pode pedir “Use o Trecho junto com a skill de testes para estudar este bug”. O Trecho conduz as perguntas e a skill de testes ajuda a escolher e executar as verificações quando você pedir para implementar.
+
+## Extensão opcional do VS Code
+
+Use a extensão se quiser ver o bloco marcado e comparar as mudanças no editor. O fluxo da skill funciona pelo chat.
+
+### Instalação da extensão
 
 1. No VS Code, use **Extensions: Install from VSIX…** e selecione o arquivo `Trecho.vsix`.
 2. Abra uma pasta local confiável, com Node.js disponível no PATH. O Trecho configura a integração no projeto quando o VS Code inicia.
@@ -10,7 +27,7 @@ O Trecho ensina as decisões por trás do código que o Codex ou o Claude Code e
 
 O Trecho configura `.codex/hooks.json` e `.claude/settings.local.json` no projeto. O script de integração fica em `.trecho/hook.js`, com caminho estável entre versões da extensão. O Codex pode exigir a aprovação do hook na primeira execução e quando a definição mudar. Se a conversa já estava aberta quando o hook foi configurado, comece uma nova conversa. Mantenha os arquivos com esses caminhos locais fora dos commits se o projeto for compartilhado.
 
-## Uso
+### Uso da extensão
 
 1. Abra o projeto e converse sobre a tarefa ou o exercício. Em **Iniciar Trecho**, escolha **Estudar com Codex** ou **Estudar com Claude Code**. Cole a mensagem preparada nesse chat.
 2. Leia a pergunta perto do código. **Minha ideia** permite registrar sua abordagem e **Pista** dá um ponto de partida. Ambas são opcionais.
