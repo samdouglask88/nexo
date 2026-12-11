@@ -1,21 +1,21 @@
-# Trecho
+# Nexo
 
-O Trecho ensina as decisões por trás do código que o Codex ou o Claude Code escreve. Use em uma tarefa real ou em um exercício de LeetCode.
+O Nexo ensina as decisões por trás do código que o Codex ou o Claude Code escreve. Use em uma tarefa real ou em um exercício de LeetCode.
 
-## Skill Trecho
+## Skill Nexo
 
 A skill conduz o estudo no mesmo chat da tarefa. A IA faz uma pergunta de cada vez e espera sua ideia, um pedido de pista ou um sinal para implementar. Depois, ela escreve o código e explica o que mudou e como verificou o resultado.
 
-Copie a [pasta `skills/trecho`](skills/trecho) para o diretório de skills do seu assistente.
+Baixe o [ZIP do Nexo](https://github.com/samdouglask88/nexo/releases/tag/nexo-skill-v1.0.0) e extraia a pasta `nexo` para o diretório de skills do seu assistente. Se você já tem o Trecho instalado como skill, substitua a pasta antiga pela nova. O código da skill fica em [`skills/nexo`](skills/nexo).
 
 | Assistente | Caminho do arquivo | Como chamar |
 | --- | --- | --- |
-| Codex | `~/.agents/skills/trecho/SKILL.md` | `$trecho` |
-| Claude Code | `~/.claude/skills/trecho/SKILL.md` | `/trecho` |
+| Codex | `~/.agents/skills/nexo/SKILL.md` | `$nexo` |
+| Claude Code | `~/.claude/skills/nexo/SKILL.md` | `/nexo` |
 
-Você também pode pedir “Use o Trecho junto com a skill de testes para estudar este bug”. O Trecho conduz as perguntas e a skill de testes ajuda a escolher e executar as verificações quando você pedir para implementar.
+Você também pode pedir “Use o Nexo junto com a skill de testes para estudar este bug”. O Nexo conduz as perguntas e a skill de testes ajuda a escolher e executar as verificações quando você pedir para implementar.
 
-## Extensão opcional do VS Code
+## Extensão Trecho para VS Code
 
 Use a extensão se quiser ver o bloco marcado e comparar as mudanças no editor. O fluxo da skill funciona pelo chat.
 

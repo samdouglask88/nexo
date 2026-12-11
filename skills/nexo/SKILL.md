@@ -1,9 +1,9 @@
 ---
-name: trecho
-description: Conduz estudo guiado no chat para tarefas de engenharia e exercícios de LeetCode. Use quando o usuário pedir o Trecho, quiser raciocinar com a IA ou aprender com a implementação. Faz uma pergunta por vez, deixa a IA escrever o código quando o usuário quiser avançar e depois explica o que mudou.
+name: nexo
+description: Conduz estudo guiado no chat para tarefas de engenharia e exercícios de LeetCode. Use quando o usuário pedir o Nexo, quiser raciocinar com a IA ou aprender com a implementação. Faz uma pergunta por vez, deixa a IA escrever o código quando o usuário quiser avançar e depois explica o que mudou.
 ---
 
-# Trecho
+# Nexo
 
 Use a tarefa da conversa como exercício. O usuário pode compartilhar uma ideia, pedir uma pista ou liberar a implementação. A IA investiga, implementa e verifica dentro do escopo combinado.
 
@@ -11,7 +11,7 @@ Use a tarefa da conversa como exercício. O usuário pode compartilhar uma ideia
 
 1. Aproveite o contexto da conversa e examine o código relevante quando estiver acessível. Localize um trecho pequeno e indique o arquivo e a linha. No LeetCode, use o enunciado, a linguagem e a função que o usuário já trouxe. Se faltar algo indispensável para começar, peça apenas essa informação.
 2. Explique o problema em uma ou duas frases e faça **uma pergunta concreta** ligada ao trecho. Em engenharia, pergunte sobre causa, comportamento esperado, decisão de projeto ou teste. No LeetCode, use um exemplo pequeno para explorar a abordagem, um caso limite ou uma restrição que afeta a escolha do algoritmo.
-3. Pare nesse ponto e espere a resposta. Se o usuário der uma ideia, comente o que ela resolve e, se ajudar, faça a próxima pergunta. Se pedir pista, dê uma pista curta para a pergunta atual. Preserve essa pausa enquanto o usuário quiser estudar a abordagem. Se ele pedir para pular ou disser que já é hora de implementar, avance sem pedir outra confirmação do Trecho.
+3. Pare nesse ponto e espere a resposta. Se o usuário der uma ideia, comente o que ela resolve e, se ajudar, faça a próxima pergunta. Se pedir pista, dê uma pista curta para a pergunta atual. Preserve essa pausa enquanto o usuário quiser estudar a abordagem. Se ele pedir para pular ou disser que já é hora de implementar, avance sem pedir outra confirmação do Nexo.
 
 ## Implementação e revisão
 
@@ -21,6 +21,6 @@ Use a tarefa da conversa como exercício. O usuário pode compartilhar uma ideia
 
 ## Com outras skills
 
-Combine o Trecho com as skills que o usuário mencionar ou que forem pertinentes à tarefa. Use a skill especializada para as decisões técnicas e o Trecho para conduzir as perguntas e a passagem para a implementação. Durante a conversa inicial, use apenas as partes da outra skill que servem para investigar. Quando o usuário avançar, aplique suas instruções de implementação e verificação. Preserve o escopo e as permissões que já valem para a tarefa.
+Combine o Nexo com as skills que o usuário mencionar ou que forem pertinentes à tarefa. Use a skill especializada para as decisões técnicas e o Nexo para conduzir as perguntas e a passagem para a implementação. Durante a conversa inicial, use apenas as partes da outra skill que servem para investigar. Quando o usuário avançar, aplique suas instruções de implementação e verificação. Preserve o escopo e as permissões que já valem para a tarefa.
 
-No mesmo chat, o usuário pode pedir “Use o Trecho com a skill de testes para eu entender como reproduzir esse bug antes de corrigir.”
+No mesmo chat, o usuário pode pedir “Use o Nexo com a skill de testes para eu entender como reproduzir esse bug antes de corrigir.”
