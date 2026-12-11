@@ -13,10 +13,10 @@ O Trecho configura `.codex/hooks.json` e `.claude/settings.local.json` no projet
 ## Uso
 
 1. Clique em **Iniciar Trecho** na barra inferior e escolha **Codex**, **Claude Code** ou **Praticar sem IA**. A escolha aparece em um único menu. Com IA, o Trecho prepara uma mensagem para você colar na conversa da tarefa.
-2. Quando uma etapa começa, o Trecho destaca o bloco no arquivo e abre um guia junto ao código. Leia o objetivo e uma pergunta por vez. Use **Outra pergunta** se quiser pensar por outro ângulo; anote sua ideia se desejar.
+2. Quando uma etapa começa, o Trecho destaca o bloco no arquivo e abre uma orientação curta junto ao código: tarefa, uma pergunta e a próxima ação. Use **Outra pergunta** para pensar por outro ângulo. **Ver dica** mostra os critérios completos quando você quiser.
 3. Edite o bloco e salve com **Ctrl+S**. O guia volta mostrando o próximo passo: **Conferir minha tentativa** no modo sem IA ou enviar **ajustei** no mesmo chat com Codex ou Claude. Se a revisão pedir outra tentativa, o guia mostra o feedback no bloco.
 
-O botão na barra inferior e o link acima do bloco reabrem o mesmo guia. **Mais opções** reúne mudança de modo, lista de etapas e comparação. O resumo `+0 −0 · Comparar` acima do bloco e o indicador `+N -M` na barra inferior abrem a comparação completa. O bloco mostra `+` nas linhas novas e `−` nas removidas, usando as cores do tema do VS Code.
+O botão na barra inferior e o link curto acima do bloco reabrem a mesma orientação. **Opções** reúne sua hipótese, mudança de modo, lista de etapas e comparação. O indicador `+N -M` só aparece na barra inferior depois de alguma alteração e abre a comparação completa. O bloco mostra `+` nas linhas novas e `−` nas removidas, usando as cores do tema do VS Code.
 
 ### Praticar sem IA
 
