@@ -1,6 +1,6 @@
 # Trecho
 
-O Trecho transforma uma tarefa do seu projeto em etapas de prática. O Codex ou Claude Code pode investigar o problema, ou você pode começar sem IA a partir de um aviso do VS Code. A extensão destaca as linhas no arquivo original, seguindo as cores do tema. Você edita ali e recebe perguntas para pensar antes de mudar o código.
+O Trecho ensina as decisões por trás do código que o Codex ou o Claude Code escreve. Use em uma tarefa real ou em um exercício de LeetCode. O guia acompanha o trecho marcado no VS Code com perguntas, explicação e comparação de código.
 
 ## Instalação
 
@@ -12,15 +12,18 @@ O Trecho configura `.codex/hooks.json` e `.claude/settings.local.json` no projet
 
 ## Uso
 
-1. Clique em **Iniciar Trecho** na barra inferior e escolha **Codex**, **Claude Code** ou **Praticar sem IA**. A escolha aparece em um único menu. Com IA, o Trecho prepara uma mensagem para você colar na conversa da tarefa.
-2. Quando uma etapa começa, o Trecho destaca o bloco no arquivo e abre uma orientação curta junto ao código: tarefa, uma pergunta e a próxima ação. Use **Outra pergunta** para pensar por outro ângulo. **Ver dica** mostra os critérios completos quando você quiser.
-3. Edite o bloco e salve com **Ctrl+S**. O guia volta mostrando o próximo passo: **Conferir minha tentativa** no modo sem IA ou enviar **ajustei** no mesmo chat com Codex ou Claude. Se a revisão pedir outra tentativa, o guia mostra o feedback no bloco.
+1. Abra o projeto e converse sobre a tarefa ou o exercício. Em **Iniciar Trecho**, escolha **Estudar com Codex** ou **Estudar com Claude Code**. Cole a mensagem preparada nesse chat.
+2. Leia a pergunta perto do código. **Minha ideia** permite registrar sua abordagem e **Pista** dá um ponto de partida. Ambas são opcionais.
+3. Clique em **Implementar com IA** e envie o pedido copiado no mesmo chat. O assistente escreve e salva o código da etapa. O Trecho mostra o que mudou e por quê, com **Ver antes e depois** para comparar o código.
+4. Abra **Pergunta final** para conferir o entendimento. Você pode ver a resposta antes de concluir a etapa.
 
-O botão na barra inferior e o link curto acima do bloco reabrem a mesma orientação. **Opções** reúne sua hipótese, mudança de modo, lista de etapas e comparação. O indicador `+N -M` só aparece na barra inferior depois de alguma alteração e abre a comparação completa. O bloco mostra `+` nas linhas novas e `−` nas removidas, usando as cores do tema do VS Code.
+Em tarefas reais, o guia trata de diagnóstico, decisões e testes. Para LeetCode, leve o enunciado e a linguagem desejada para o chat. O guia usa o arquivo do exercício e explora padrões, casos limite e complexidade. As etapas trabalham com um bloco por vez. Mudanças em outros blocos podem ser preparadas como etapas adicionais.
+
+O botão na barra inferior e o link acima do bloco reabrem o guia. O indicador `+N -M` aparece quando há alterações e abre a comparação.
 
 ### Praticar sem IA
 
-Abra um arquivo, clique em **Iniciar Trecho** e escolha **Praticar sem IA**. Se já houver uma etapa aberta, use **Mais opções → Praticar sem IA** no guia; o Trecho pede confirmação antes de substituí-la. Se o VS Code apontar erros ou avisos, selecione um deles; também é possível usar o bloco já marcado com um objetivo próprio. O Trecho usa a mensagem do diagnóstico e, quando existir, o título de uma correção rápida como pista. Ele nunca aplica a correção por você. Se não houver diagnósticos nem bloco marcado, selecione até 20 linhas e descreva seu objetivo.
+Abra um arquivo, clique em **Iniciar Trecho** e escolha **Praticar sem IA**. Se já houver uma etapa aberta, você pode usar **Trecho: Praticar sem IA** na paleta de comandos. Se o VS Code apontar erros ou avisos, selecione um deles. Também é possível selecionar até 20 linhas ou usar o bloco já marcado e descrever um objetivo próprio.
 
 Depois de salvar, clique em **Conferir minha tentativa** no guia. Para diagnósticos, o Trecho verifica se o aviso desapareceu e se não surgiu um novo erro no bloco. Para um objetivo escrito por você, a conferência é uma autoavaliação: teste o comportamento e confirme o resultado. A verificação de diagnósticos não substitui os testes do projeto.
 
@@ -41,7 +44,7 @@ code --extensionDevelopmentPath="." --new-window
 - `extension.js` lista as etapas, destaca o bloco no editor original, mostra as perguntas, oferece prática local e registra a edição salva.
 - `diff.js` compara as linhas da etapa original com a edição para marcar adições e remoções.
 - `setup.js` registra os hooks do Codex e do Claude Code na pasta do projeto.
-- `hook.js` envia ao chat as instruções de investigação e o contexto da revisão quando você diz **ajustei**.
+- `hook.js` envia ao chat o contexto para preparar a pergunta e registrar a implementação. As tarefas antigas de edição manual ainda podem pedir revisão com **ajustei**.
 
 A instalação do VSIX foi verificada no VS Code. Os hooks e o fluxo de edição, correção e aprovação foram exercitados em testes locais simulados. A validação completa em conversas reais no Codex e no Claude Code está pendente.
 

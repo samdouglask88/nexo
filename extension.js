@@ -2,7 +2,7 @@ const vscode = require('vscode');
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { read, matches, stepKey, reviewFile } = require('./hook');
+const { hash, read, matches, stepKey, reviewFile, requestFile, solutionFile, solutionMatches } = require('./hook');
 const { register, write } = require('./setup');
 const { lineChanges } = require('./diff');
 
@@ -78,7 +78,9 @@ function activate(context) {
   let active;
   let questionIndex = 0;
   let detailsVisible = false;
+  let finalQuestionVisible = false;
   const localTask = task => task?.owner?.provider === 'local';
+  const lessonTask = task => task?.mode === 'lesson';
   const questionsFor = step => {
     const provided = Array.isArray(step.questions)
       ? step.questions.filter(question => typeof question === 'string' && question.trim()).slice(0, 4)
@@ -108,6 +110,11 @@ function activate(context) {
     if (!active) return { kind: 'idle' };
     const block = blockIn(active.doc);
     if (!block) return { kind: 'outdated' };
+    if (lessonTask(active.task)) {
+      if (active.solution && block.text === active.current) return { kind: 'solution' };
+      if (read(path.join(active.root, requestFile(active.key)))) return { kind: 'waiting' };
+      return { kind: block.text === active.current ? 'ready' : 'outdated' };
+    }
     if (block.text !== active.current) return { kind: 'editing' };
     const { state, review } = stateAt(active.root, active.task, active.index);
     if (matches(review, state) && review.result === 'retry') return { kind: 'retry', review };
@@ -120,6 +127,7 @@ function activate(context) {
     const questions = questionsFor(step);
     const number = questionIndex % questions.length;
     const header = `### Trecho ${index + 1}/${task.steps.length}`;
+    if (lessonTask(task)) return lessonGuide(header, phase.kind, questions, number);
     let content;
     if (phase.kind === 'ready') {
       content = [
@@ -158,6 +166,39 @@ function activate(context) {
     ] };
     return markdown;
   }
+  function lessonGuide(header, phase, questions, number) {
+    const { step, solution, blocked } = active;
+    const label = `**${wrapMarkdown(step.title || 'Entenda este trecho')}**`;
+    const content = [header, label];
+    if (phase === 'solution' && finalQuestionVisible) {
+      content.push('**Confira se entendeu**', wrapMarkdown(solution.question));
+      if (detailsVisible) content.push(wrapMarkdown(solution.answer));
+      content.push(detailsVisible
+        ? '[Concluir etapa](command:trecho.finishLesson) · [Ver mudança](command:trecho.diff)'
+        : '[Ver resposta](command:trecho.toggleDetails) · [Concluir etapa](command:trecho.finishLesson)');
+    } else if (phase === 'solution') {
+      content.push('**O que mudou e por quê**', wrapMarkdown(solution.explanation),
+        '[Ver antes e depois](command:trecho.diff) · [Pergunta final](command:trecho.finalQuestion)');
+    } else if (phase === 'waiting') {
+      content.push(blocked ? wrapMarkdown(blocked.explanation)
+        : 'Envie a mensagem copiada no chat da tarefa. O guia atualiza quando a IA termina.',
+      '[Copiar pedido novamente](command:trecho.implement)');
+    } else if (phase === 'outdated') {
+      content.push('O trecho mudou desde o início da etapa.', '[Ver etapas](command:trecho.report)');
+    } else {
+      content.push(wrapMarkdown(questions[number]));
+      if (detailsVisible) content.push(wrapMarkdown(step.hint || step.criteria || 'Pense em um exemplo antes de decidir.'));
+      content.push('**[Implementar com IA](command:trecho.implement)**',
+        `[Minha ideia](command:trecho.hypothesis) · [${detailsVisible ? 'Ocultar pista' : 'Pista'}](command:trecho.toggleDetails)`);
+      if (questions.length > 1) content.push('[Outra pergunta](command:trecho.nextQuestion)');
+    }
+    const markdown = new vscode.MarkdownString(content.join('\n\n'));
+    markdown.isTrusted = { enabledCommands: [
+      'trecho.implement', 'trecho.hypothesis', 'trecho.toggleDetails', 'trecho.nextQuestion',
+      'trecho.diff', 'trecho.finalQuestion', 'trecho.finishLesson', 'trecho.report'
+    ] };
+    return markdown;
+  }
 
   const guarded = callback => async (...args) => {
     try { await callback(...args); }
@@ -183,9 +224,24 @@ function activate(context) {
   }
   function stateAt(root, task, index) {
     const key = stepKey(task, index);
-    const state = read(path.join(root, '.trecho', `edit-${key}.json`));
+    let state;
+    let solution;
+    let blocked;
+    let request;
+    if (lessonTask(task)) {
+      request = read(path.join(root, requestFile(key)));
+      const result = read(path.join(root, solutionFile(key)));
+      if (solutionMatches(result, request)) {
+        if (result.status === 'blocked') blocked = result;
+        else if (normalize(result.after) !== request.before) {
+          solution = result;
+          state = { revision: result.revision, line: result.line, before: request.before, after: result.after };
+        }
+      }
+    } else state = read(path.join(root, '.trecho', `edit-${key}.json`));
     const review = read(path.join(root, reviewFile(key)));
-    return { key, state, review, approved: matches(review, state) && review.result === 'approved' };
+    return { key, state, review, request, solution, blocked,
+      approved: matches(review, state) && review.result === 'approved' };
   }
   function blockIn(doc) {
     if (!active) return undefined;
@@ -212,7 +268,8 @@ function activate(context) {
       const position = new vscode.Position(block.range.start.line, 0);
       const range = new vscode.Range(position, position);
       const phase = guidePhase().kind;
-      const action = phase === 'saved' ? (localTask(active.task) ? 'Conferir tentativa' : 'Revisar no chat')
+      const action = phase === 'solution' ? 'Ver solução' : phase === 'waiting' ? 'Pedido à IA'
+        : phase === 'saved' ? (localTask(active.task) ? 'Conferir tentativa' : 'Revisar no chat')
         : phase === 'editing' ? 'Salve para conferir' : phase === 'retry' ? 'Tente novamente' : 'Comece aqui';
       const lenses = [new vscode.CodeLens(range, {
         title: `$(lightbulb) Trecho ${active.index + 1}/${active.task.steps.length}: ${action}`,
@@ -319,7 +376,8 @@ function activate(context) {
     }
     codeLensChanged.fire();
     const phase = guidePhase().kind;
-    const next = phase === 'saved' ? (localTask(active.task) ? 'Conferir' : 'Voltar ao chat')
+    const next = phase === 'solution' ? 'Ver solução' : phase === 'waiting' ? 'Pedido à IA'
+      : phase === 'saved' ? (localTask(active.task) ? 'Conferir' : 'Voltar ao chat')
       : phase === 'editing' ? 'Salvar' : phase === 'retry' ? 'Tentar de novo'
         : phase === 'outdated' ? 'Reabrir etapa' : 'Comece aqui';
     status.text = active ? `$(lightbulb) Trecho ${active.index + 1}/${active.task.steps.length} · ${next}`
@@ -337,11 +395,11 @@ function activate(context) {
       diffStatus.show();
     } else diffStatus.hide();
   }
-  async function open(root, task, index) {
+  async function open(root, task, index, quiet = false) {
     const step = task.steps[index];
     if (!step) throw new Error('Essa etapa não existe no relatório.');
     if (!task.steps.slice(0, index).every((_, prior) => stateAt(root, task, prior).approved) ||
-        stateAt(root, task, index).approved) throw new Error('Essa etapa ainda não está disponível.');
+        (stateAt(root, task, index).approved && !lessonTask(task))) throw new Error('Essa etapa ainda não está disponível.');
     const realRoot = fs.realpathSync(root);
     const file = fs.realpathSync(path.resolve(root, step.file));
     const relative = path.relative(realRoot, file);
@@ -349,8 +407,11 @@ function activate(context) {
       throw new Error('O arquivo precisa estar dentro da pasta do projeto.');
     }
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
-    if (doc.isDirty) throw new Error('Salve o arquivo antes de abrir a etapa.');
-    const { key, state } = stateAt(root, task, index);
+    if (doc.isDirty) {
+      if (quiet) return;
+      throw new Error('Salve o arquivo antes de abrir a etapa.');
+    }
+    const { key, state, solution, blocked, request, approved } = stateAt(root, task, index);
     const current = normalize(state?.after ?? step.original);
     const eol = doc.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
     const expected = current.replaceAll('\n', eol);
@@ -359,7 +420,14 @@ function activate(context) {
     let start = line <= doc.lineCount ? doc.offsetAt(new vscode.Position(line - 1, 0)) : -1;
     const wholeLines = offset => offset >= 0 && (offset === 0 || full[offset - 1] === '\n') &&
       (offset + expected.length === full.length || full.startsWith(eol, offset + expected.length));
-    if (!wholeLines(start) || !full.startsWith(expected, start)) {
+    if (solution) {
+      const originalDocument = normalize(full.slice(0, start)) + request.before +
+        normalize(full.slice(start + expected.length));
+      if (!wholeLines(start) || !full.startsWith(expected, start) || hash(originalDocument) !== request.documentHash) {
+        if (quiet) return;
+        throw new Error('O código salvo não corresponde ao resultado da etapa. Confira com a IA no chat.');
+      }
+    } else if (!wholeLines(start) || !full.startsWith(expected, start)) {
       start = full.indexOf(expected);
       if (!expected || !wholeLines(start) || full.indexOf(expected, start + 1) !== -1) {
         throw new Error('O trecho mudou no arquivo. Peça à IA para atualizar o relatório.');
@@ -369,9 +437,9 @@ function activate(context) {
     active = {
       root, task, index, step, key, doc, range,
       prefix: full.slice(0, start), suffix: full.slice(start + expected.length),
-      current, before: state?.before ?? current
+      current, before: state?.before ?? current, solution, blocked, approved
     };
-    write(path.join(root, '.trecho/active.json'), { taskId: task.id, index });
+    if (!approved) write(path.join(root, '.trecho/active.json'), { taskId: task.id, index });
     const editor = await vscode.window.showTextDocument(doc, {
       selection: new vscode.Range(range.start, range.start),
       preview: false
@@ -379,6 +447,7 @@ function activate(context) {
     editor.revealRange(range, vscode.TextEditorRevealType.InCenter);
     questionIndex = 0;
     detailsVisible = false;
+    finalQuestionVisible = false;
     decorate();
     await vscode.commands.executeCommand('trecho.guide');
   }
@@ -394,7 +463,7 @@ function activate(context) {
     const firstPending = task.steps.findIndex((_, i) => !stateAt(root, task, i).approved);
     const choices = task.steps.map((step, i) => {
       const { state, review, approved } = stateAt(root, task, i);
-      const available = i === firstPending;
+      const available = i === firstPending || (approved && lessonTask(task));
       return {
         label: `${approved ? '$(check)' : available ? '$(edit)' : '$(lock)'} ${step.title || step.file}`,
         description: `${step.file}:${state?.line ?? step.line}`,
@@ -414,6 +483,10 @@ function activate(context) {
     if (taskAt(active.root)?.id !== active.task.id) {
       active = undefined;
       decorate();
+      return;
+    }
+    if (lessonTask(active.task)) {
+      await autoOpen(active.root);
       return;
     }
     const full = doc.getText();
@@ -563,20 +636,63 @@ function activate(context) {
   })));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.hypothesis', guarded(async () => {
     if (!active) throw new Error('Abra uma etapa para anotar sua hipótese.');
+    const lesson = active;
     const answer = await vscode.window.showInputBox({
-      title: 'Sua hipótese', prompt: 'O que você pretende mudar e por quê?', ignoreFocusOut: true
+      title: 'Sua ideia',
+      prompt: lessonTask(lesson.task) ? questionsFor(lesson.step)[questionIndex] : 'O que você pretende mudar e por quê?',
+      ignoreFocusOut: true
     });
-    if (!answer?.trim()) return;
-    write(path.join(active.root, '.trecho', `reflection-${active.key}.json`), {
-      taskId: active.task.id, answer: answer.trim()
+    if (!answer?.trim() || active !== lesson) return;
+    write(path.join(lesson.root, '.trecho', `reflection-${lesson.key}.json`), {
+      taskId: lesson.task.id, answer: answer.trim()
     });
     await vscode.commands.executeCommand('trecho.guide');
+  })));
+  async function openAssistant(provider) {
+    const command = provider === 'claude' ? 'claude-vscode.focus' : 'chatgpt.openSidebar';
+    try { await vscode.commands.executeCommand(command); }
+    catch { void vscode.window.showWarningMessage('Trecho: abra o chat do assistente escolhido no VS Code.'); }
+  }
+  context.subscriptions.push(vscode.commands.registerCommand('trecho.implement', guarded(async () => {
+    if (!active || !lessonTask(active.task)) throw new Error('Comece uma etapa de estudo com Codex ou Claude.');
+    const lesson = active;
+    const { root, task, index, doc, key } = lesson;
+    if (taskAt(root)?.id !== task.id) throw new Error('Abra a etapa atual do Trecho.');
+    const block = blockIn(doc);
+    if (doc.isDirty || !block || block.text !== lesson.before) {
+      throw new Error('O trecho mudou. Peça à IA para preparar a etapa com o código atual.');
+    }
+    const { request, solution, blocked } = stateAt(root, task, index);
+    if (solution) throw new Error('A etapa já tem uma solução. Abra o guia para ver a mudança.');
+    const nextRequest = request && !blocked ? request : {
+      revision: randomUUID(), line: block.range.start.line + 1, before: block.text,
+      documentHash: hash(normalize(doc.getText())), fileHash: hash(fs.readFileSync(doc.uri.fsPath))
+    };
+    if (nextRequest !== request) write(path.join(root, requestFile(key)), nextRequest);
+    lesson.blocked = undefined;
+    decorate();
+    await vscode.env.clipboard.writeText(`trecho implementar ${nextRequest.revision}`);
+    await openAssistant(task.owner.provider);
+    void vscode.window.showInformationMessage('Pedido copiado. Cole e envie no mesmo chat da tarefa.');
+  })));
+  context.subscriptions.push(vscode.commands.registerCommand('trecho.finalQuestion', guarded(async () => {
+    if (guidePhase().kind !== 'solution') return;
+    finalQuestionVisible = true;
+    detailsVisible = false;
+    await vscode.commands.executeCommand('trecho.guide');
+  })));
+  context.subscriptions.push(vscode.commands.registerCommand('trecho.finishLesson', guarded(async () => {
+    if (guidePhase().kind !== 'solution') return;
+    const { root, key, solution } = active;
+    write(path.join(root, reviewFile(key)), {
+      revision: solution.revision, result: 'approved', feedback: solution.explanation
+    });
+    await autoOpen(root);
   })));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.copyReview', guarded(async () => {
     if (!active || localTask(active.task)) throw new Error('Esta etapa usa a conferência local.');
     await vscode.env.clipboard.writeText('ajustei');
-    const command = active.task.owner?.provider === 'claude' ? 'claude-vscode.focus' : 'chatgpt.openSidebar';
-    try { await vscode.commands.executeCommand(command); } catch { /* O chat pode estar fechado. */ }
+    await openAssistant(active.task.owner?.provider);
     void vscode.window.showInformationMessage('“ajustei” copiado. Cole e envie no mesmo chat da tarefa.');
   })));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.local', guarded(async () => {
@@ -593,10 +709,10 @@ function activate(context) {
     choices.push(
       { label: '$(edit) Praticar sem IA',
         description: 'Usar um aviso do VS Code ou escolher linhas', command: 'trecho.local' },
-      { label: '$(comment-discussion) Treinar com Codex',
-        description: 'Usar a conversa atual', command: 'trecho.start', provider: 'codex' },
-      { label: '$(comment-discussion) Treinar com Claude Code',
-        description: 'Usar a conversa atual', command: 'trecho.start', provider: 'claude' }
+      { label: '$(comment-discussion) Estudar com Codex',
+        description: 'Tarefa real ou LeetCode', command: 'trecho.start', provider: 'codex' },
+      { label: '$(comment-discussion) Estudar com Claude Code',
+        description: 'Tarefa real ou LeetCode', command: 'trecho.start', provider: 'claude' }
     );
     const choice = await vscode.window.showQuickPick(choices, {
       title: 'Trecho', placeHolder: active ? 'O que você quer fazer agora?' : 'Escolha como começar'
@@ -643,7 +759,7 @@ function activate(context) {
     const root = await selectRoot();
     if (!root) return;
     register(root);
-    void vscode.window.showInformationMessage('Trecho configurado. Recarregue o VS Code e comece a mensagem da task com “modo treino”.');
+    void vscode.window.showInformationMessage('Trecho configurado. Abra o menu Iniciar Trecho para estudar.');
   })));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.start', guarded(async provider => {
     const root = await selectRoot();
@@ -658,14 +774,9 @@ function activate(context) {
     if (!choice) return;
     if (choice === 'Praticar sem IA') return startLocal(root);
     register(root);
-    const prompt = 'modo treino: use o histórico desta conversa e a tarefa em discussão para criar as etapas no Trecho. Investigue o projeto se precisar. Não altere o código por mim.';
+    const prompt = 'modo estudo trecho: use a tarefa real ou o desafio de LeetCode desta conversa. Mostre a primeira pergunta junto ao código e espere meu pedido de implementação.';
     await vscode.env.clipboard.writeText(prompt);
-    const command = choice === 'Iniciar com Codex' ? 'chatgpt.openSidebar' : 'claude-vscode.focus';
-    try {
-      await vscode.commands.executeCommand(command);
-    } catch {
-      void vscode.window.showWarningMessage('Trecho: abra o chat do assistente escolhido no VS Code.');
-    }
+    await openAssistant(choice === 'Iniciar com Codex' ? 'codex' : 'claude');
     void vscode.window.showInformationMessage('Mensagem pronta. Cole no mesmo chat e envie.');
   })));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.report', guarded(report)));
@@ -692,11 +803,16 @@ function activate(context) {
   }));
   context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(guarded(saved)));
   context.subscriptions.push(vscode.workspace.onDidChangeTextDocument(event => {
-    if (active && event.document.uri.toString() === active.doc.uri.toString()) decorate();
+    if (active && event.document.uri.toString() === active.doc.uri.toString()) {
+      decorate();
+      if (lessonTask(active.task) && !event.document.isDirty) void autoOpen(active.root, true);
+    }
   }));
   context.subscriptions.push(vscode.window.onDidChangeVisibleTextEditors(decorate));
   const watchers = new Map();
-  const autoOpen = guarded(async root => {
+  const opening = new Set();
+  const autoOpen = guarded(async (root, quiet = false) => {
+    if (opening.has(root)) return;
     const task = taskAt(root);
     if (!task) return;
     const next = task.steps.findIndex((_, index) => !stateAt(root, task, index).approved);
@@ -708,8 +824,20 @@ function activate(context) {
       }
       return;
     }
-    if (active?.root === root && active.task.id === task.id && active.index === next) return;
-    await open(root, task, next);
+    const sameStep = active?.root === root && active.task.id === task.id && active.index === next;
+    if (sameStep) {
+      if (!lessonTask(task)) return;
+      const { solution, blocked } = stateAt(root, task, next);
+      if (blocked && blocked.revision !== active.blocked?.revision) {
+        active.blocked = blocked;
+        decorate();
+        await vscode.commands.executeCommand('trecho.guide');
+      }
+      if (!solution || active.solution?.revision === solution.revision) return;
+    }
+    opening.add(root);
+    try { await open(root, task, next, quiet); }
+    finally { opening.delete(root); }
   });
   async function watch(root) {
     if (watchers.has(root)) return;
@@ -725,6 +853,7 @@ function activate(context) {
     const onChange = uri => {
       const name = path.basename(uri.fsPath);
       if (name === 'task.json' || name.startsWith('review-')) void autoOpen(root);
+      if (name.startsWith('solution-')) void autoOpen(root, true);
     };
     watcher.onDidCreate(onChange);
     watcher.onDidChange(onChange);
