@@ -91,21 +91,6 @@ function activate(context) {
       'Como você vai testar a correção e um caso que já funcionava?'
     ];
   };
-  const escapeMarkdown = value => String(value ?? '').replace(/[\\`*_{}\[\]()#+\-.!|>]/g, '\\$&');
-  function wrapMarkdown(value, width = 48) {
-    const words = String(value ?? '').replace(/\s+/g, ' ').trim().split(' ');
-    const lines = [];
-    let line = '';
-    for (const word of words) {
-      if (line && line.length + word.length + 1 > width) {
-        lines.push(line);
-        line = '';
-      }
-      line += (line ? ' ' : '') + word;
-    }
-    if (line) lines.push(line);
-    return lines.map(escapeMarkdown).join('  \n');
-  }
   function guidePhase() {
     if (!active) return { kind: 'idle' };
     const block = blockIn(active.doc);
@@ -121,84 +106,110 @@ function activate(context) {
     if (state && state.after !== state.before) return { kind: 'saved' };
     return { kind: 'ready' };
   }
-  function guideMarkdown() {
-    const { step, task, index } = active;
-    const phase = guidePhase();
-    const questions = questionsFor(step);
-    const number = questionIndex % questions.length;
-    const header = `### Trecho ${index + 1}/${task.steps.length}`;
-    if (lessonTask(task)) return lessonGuide(header, phase.kind, questions, number);
-    let content;
-    if (phase.kind === 'ready') {
-      content = [
-        header,
-        `**Tarefa**  \n${wrapMarkdown(step.title || 'Corrigir este trecho')}`,
-        `**Pense antes de editar · ${number + 1}/${questions.length}**  \n${wrapMarkdown(questions[number])}`,
-        ...(detailsVisible ? [
-          `**O que precisa funcionar**  \n${wrapMarkdown(step.criteria || 'Atender ao objetivo da etapa.')}`,
-          `**Dica**  \n${wrapMarkdown(step.hint || 'Observe os dados de entrada e o comportamento atual.')}`
-        ] : []),
-        'Edite o bloco rosa e salve com **Ctrl+S**.',
-        `[Outra pergunta](command:trecho.nextQuestion) · [${detailsVisible ? 'Ocultar dica' : 'Ver dica'}](command:trecho.toggleDetails) · [Opções](command:trecho.menu)`
-      ];
-    } else if (phase.kind === 'editing') {
-      content = [header, '**Você está editando o bloco rosa.**',
-        'Salve com **Ctrl+S** para continuar.', '[Opções](command:trecho.menu)'];
-    } else if (phase.kind === 'saved') {
-      content = localTask(task)
-        ? [header, '**Salvo!** Agora confira sua tentativa.',
-          '[Conferir agora](command:trecho.reviewLocal) · [Opções](command:trecho.menu)']
-        : [header, '**Salvo!** Volte ao mesmo chat e diga **ajustei**.',
-          '[Copiar “ajustei”](command:trecho.copyReview) · [Opções](command:trecho.menu)'];
-    } else if (phase.kind === 'retry') {
-      content = [header, '**Ainda falta ajustar.**', wrapMarkdown(phase.review.feedback),
-        'Edite o bloco e salve novamente.',
-        '[Outra pergunta](command:trecho.nextQuestion) · [Opções](command:trecho.menu)'];
-    } else {
-      content = [header, '**O arquivo mudou fora do bloco marcado.**',
-        'Abra as etapas para localizar o trecho novamente.',
-        '[Abrir etapas](command:trecho.report)'];
-    }
-    const markdown = new vscode.MarkdownString(content.join('\n\n'));
-    markdown.isTrusted = { enabledCommands: [
-      'trecho.nextQuestion', 'trecho.toggleDetails', 'trecho.menu',
-      'trecho.reviewLocal', 'trecho.copyReview', 'trecho.report'
-    ] };
-    return markdown;
+
+  const guideId = 'trecho.guideView';
+  const guideNonce = randomUUID();
+  const guideCommands = [
+    'trecho.menu', 'trecho.report', 'trecho.reveal', 'trecho.toggleMarking', 'trecho.nextQuestion',
+    'trecho.toggleDetails', 'trecho.hypothesis', 'trecho.reviewLocal', 'trecho.copyReview',
+    'trecho.implement', 'trecho.diff', 'trecho.finalQuestion', 'trecho.finishLesson'
+  ];
+  let guideView;
+  let markingVisible = context.workspaceState?.get('trecho.markingVisible', true) ?? true;
+
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, char => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[char]);
   }
-  function lessonGuide(header, phase, questions, number) {
-    const { step, solution, blocked } = active;
-    const label = `**${wrapMarkdown(step.title || 'Entenda este trecho')}**`;
-    const content = [header, label];
-    if (phase === 'solution' && finalQuestionVisible) {
-      content.push('**Confira se entendeu**', wrapMarkdown(solution.question));
-      if (detailsVisible) content.push(wrapMarkdown(solution.answer));
-      content.push(detailsVisible
-        ? '[Concluir etapa](command:trecho.finishLesson) · [Ver mudança](command:trecho.diff)'
-        : '[Ver resposta](command:trecho.toggleDetails) · [Concluir etapa](command:trecho.finishLesson)');
-    } else if (phase === 'solution') {
-      content.push('**O que mudou e por quê**', wrapMarkdown(solution.explanation),
-        '[Ver antes e depois](command:trecho.diff) · [Pergunta final](command:trecho.finalQuestion)');
-    } else if (phase === 'waiting') {
-      content.push(blocked ? wrapMarkdown(blocked.explanation)
-        : 'Envie a mensagem copiada no chat da tarefa. O guia atualiza quando a IA termina.',
-      '[Copiar pedido novamente](command:trecho.implement)');
-    } else if (phase === 'outdated') {
-      content.push('O trecho mudou desde o início da etapa.', '[Ver etapas](command:trecho.report)');
+
+  function renderGuide() {
+    if (!guideView) return;
+    const action = (label, command, primary = false) =>
+      '<a' + (primary ? ' class="primary"' : '') + ' href="command:' + command + '">' + label + '</a>';
+    const paragraph = value => '<p>' + escapeHtml(value) + '</p>';
+    let body;
+    if (!active) {
+      body = '<h2>Nenhum trecho marcado</h2><p>Para estudar uma tarefa com a IA, chame o Nexo no chat.</p>' +
+        action('Abrir opções da extensão', 'trecho.menu');
     } else {
-      content.push(wrapMarkdown(questions[number]));
-      if (detailsVisible) content.push(wrapMarkdown(step.hint || step.criteria || 'Pense em um exemplo antes de decidir.'));
-      content.push('**[Implementar com IA](command:trecho.implement)**',
-        `[Minha ideia](command:trecho.hypothesis) · [${detailsVisible ? 'Ocultar pista' : 'Pista'}](command:trecho.toggleDetails)`);
-      if (questions.length > 1) content.push('[Outra pergunta](command:trecho.nextQuestion)');
+      const { step, task, index, solution, blocked } = active;
+      const phase = guidePhase();
+      const questions = questionsFor(step);
+      const question = questions[questionIndex % questions.length];
+      body = '<p class="meta">Etapa ' + (index + 1) + ' de ' + task.steps.length + '</p>' +
+        '<h2>' + escapeHtml(step.title || 'Etapa atual') + '</h2>';
+      if (phase.kind === 'solution') {
+        if (finalQuestionVisible) {
+          body += '<h3>Pergunta final</h3>' + paragraph(solution.question);
+          if (detailsVisible) body += paragraph(solution.answer);
+          else body += action('Ver resposta', 'trecho.toggleDetails');
+          body += action('Concluir etapa', 'trecho.finishLesson', true);
+        } else {
+          body += '<h3>O que mudou</h3>' + paragraph(solution.explanation) +
+            action('Ver antes e depois', 'trecho.diff', true) + action('Pergunta final', 'trecho.finalQuestion');
+        }
+      } else if (phase.kind === 'waiting') {
+        body += paragraph(blocked?.explanation || 'Cole o pedido no chat da tarefa. A comparação fica disponível quando a IA termina.') +
+          action('Copiar pedido novamente', 'trecho.implement', true);
+      } else if (phase.kind === 'saved') {
+        body += '<p>Alteração salva.</p>' + (localTask(task)
+          ? action('Conferir agora', 'trecho.reviewLocal', true)
+          : action('Copiar “ajustei” para o chat', 'trecho.copyReview', true));
+      } else if (phase.kind === 'outdated') {
+        body += '<p>O trecho mudou desde o começo da etapa.</p>' + action('Ver etapas', 'trecho.report', true);
+      } else if (phase.kind === 'editing') {
+        body += '<p>Salve o arquivo para conferir a alteração.</p>';
+      } else if (phase.kind === 'retry') {
+        body += '<h3>O que falta ajustar</h3>' + paragraph(phase.review.feedback);
+      } else {
+        body += '<h3>Pergunta para pensar</h3>' + paragraph(question);
+        if (detailsVisible) {
+          if (step.criteria) body += '<h3>O que precisa funcionar</h3>' + paragraph(step.criteria);
+          if (step.hint || !step.criteria) body += '<h3>Dica</h3>' +
+            paragraph(step.hint || 'Pense em um exemplo que reproduza o problema.');
+        }
+        body += lessonTask(task)
+          ? action('Implementar com IA', 'trecho.implement', true)
+          : action('Ir ao trecho marcado', 'trecho.reveal', true);
+        body += action(detailsVisible ? 'Ocultar detalhes' : 'Ver dica e critérios', 'trecho.toggleDetails') +
+          action('Anotar minha ideia', 'trecho.hypothesis');
+        if (questions.length > 1) body += action('Outra pergunta', 'trecho.nextQuestion');
+      }
+      body += '<footer>' +
+        action(markingVisible ? 'Ocultar marcação' : 'Mostrar marcação', 'trecho.toggleMarking') +
+        action('Mais opções', 'trecho.menu') + '</footer>';
     }
-    const markdown = new vscode.MarkdownString(content.join('\n\n'));
-    markdown.isTrusted = { enabledCommands: [
-      'trecho.implement', 'trecho.hypothesis', 'trecho.toggleDetails', 'trecho.nextQuestion',
-      'trecho.diff', 'trecho.finalQuestion', 'trecho.finishLesson', 'trecho.report'
-    ] };
-    return markdown;
+    const html = `<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${guideNonce}'">
+<style nonce="${guideNonce}">
+  body { padding: 12px 16px 16px; color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); line-height: 1.5; overflow-wrap: anywhere; }
+  h2 { font-size: 15px; line-height: 1.35; margin: 0 0 12px; }
+  h3 { font-size: inherit; margin: 12px 0 4px; }
+  p { margin: 0 0 10px; white-space: pre-wrap; }
+  .meta { color: var(--vscode-descriptionForeground); margin-bottom: 4px; }
+  a { color: var(--vscode-textLink-foreground); display: block; padding: 4px 0; }
+  a:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+  a.primary { border-radius: 4px; padding: 6px 8px; margin: 8px 0 4px; color: var(--vscode-button-foreground); background: var(--vscode-button-background); text-align: center; text-decoration: none; }
+  a.primary:hover { background: var(--vscode-button-hoverBackground); }
+  footer { border-top: 1px solid var(--vscode-sideBarSectionHeader-border, var(--vscode-widget-border)); margin-top: 12px; padding-top: 6px; }
+</style>
+<main>${body}</main>
+</html>`;
+    if (guideView.webview.html !== html) guideView.webview.html = html;
   }
+
+  context.subscriptions.push(vscode.window.registerWebviewViewProvider(guideId, {
+    resolveWebviewView(view) {
+      guideView = view;
+      view.webview.options = { enableCommandUris: guideCommands, localResourceRoots: [] };
+      view.onDidDispose(() => { if (guideView === view) guideView = undefined; });
+      renderGuide();
+    }
+  }));
 
   const guarded = callback => async (...args) => {
     try { await callback(...args); }
@@ -262,17 +273,13 @@ function activate(context) {
   context.subscriptions.push(vscode.languages.registerCodeLensProvider({ scheme: 'file' }, {
     onDidChangeCodeLenses: codeLensChanged.event,
     provideCodeLenses(doc) {
-      if (!active || doc.uri.toString() !== active.doc.uri.toString()) return [];
+      if (!markingVisible || !active || doc.uri.toString() !== active.doc.uri.toString()) return [];
       const block = blockIn(doc);
       if (!block) return [];
       const position = new vscode.Position(block.range.start.line, 0);
       const range = new vscode.Range(position, position);
-      const phase = guidePhase().kind;
-      const action = phase === 'solution' ? 'Ver solução' : phase === 'waiting' ? 'Pedido à IA'
-        : phase === 'saved' ? (localTask(active.task) ? 'Conferir tentativa' : 'Revisar no chat')
-        : phase === 'editing' ? 'Salve para conferir' : phase === 'retry' ? 'Tente novamente' : 'Comece aqui';
       const lenses = [new vscode.CodeLens(range, {
-        title: `$(lightbulb) Trecho ${active.index + 1}/${active.task.steps.length}: ${action}`,
+        title: 'Trecho · Ver ações',
         command: 'trecho.guide'
       })];
       const changes = lineChanges(active.before, block.text);
@@ -295,20 +302,10 @@ function activate(context) {
       return lenses;
     }
   }));
-  context.subscriptions.push(vscode.languages.registerHoverProvider({ scheme: 'file' }, {
-    provideHover(doc, position) {
-      if (!active || doc.uri.toString() !== active.doc.uri.toString()) return undefined;
-      const block = blockIn(doc);
-      if (!block || position.line !== block.range.start.line ||
-          position.character < block.range.start.character ||
-          position.character > block.range.start.character + 1) return undefined;
-      return new vscode.Hover(guideMarkdown(), block.range);
-    }
-  }));
   function decorate() {
     let changes = active ? lineChanges(active.before, active.current) : { added: [], removed: [] };
     for (const editor of vscode.window.visibleTextEditors) {
-      const match = active && editor.document.uri.toString() === active.doc.uri.toString();
+      const match = markingVisible && active && editor.document.uri.toString() === active.doc.uri.toString();
       const segments = { single: [], top: [], middle: [], bottom: [] };
       const markers = { added: [], removed: [], unchanged: [] };
       const inserted = [];
@@ -379,11 +376,11 @@ function activate(context) {
     const next = phase === 'solution' ? 'Ver solução' : phase === 'waiting' ? 'Pedido à IA'
       : phase === 'saved' ? (localTask(active.task) ? 'Conferir' : 'Voltar ao chat')
       : phase === 'editing' ? 'Salvar' : phase === 'retry' ? 'Tentar de novo'
-        : phase === 'outdated' ? 'Reabrir etapa' : 'Comece aqui';
+        : phase === 'outdated' ? 'Reabrir etapa' : 'Ver ações';
     status.text = active ? `$(lightbulb) Trecho ${active.index + 1}/${active.task.steps.length} · ${next}`
       : '$(play) Iniciar Trecho';
     status.command = active ? 'trecho.guide' : 'trecho.menu';
-    status.tooltip = active ? 'Ver o próximo passo junto ao trecho marcado'
+    status.tooltip = active ? 'Abrir ações do trecho na barra lateral'
       : 'Iniciar prática com IA ou sem IA';
     status.show();
     if (active && (changes.added.length || changes.removed.length)) {
@@ -394,8 +391,9 @@ function activate(context) {
       diffStatus.command = 'trecho.diff';
       diffStatus.show();
     } else diffStatus.hide();
+    renderGuide();
   }
-  async function open(root, task, index, quiet = false) {
+  async function open(root, task, index, quiet = false, reveal = true) {
     const step = task.steps[index];
     if (!step) throw new Error('Essa etapa não existe no relatório.');
     if (!task.steps.slice(0, index).every((_, prior) => stateAt(root, task, prior).approved) ||
@@ -440,16 +438,11 @@ function activate(context) {
       current, before: state?.before ?? current, solution, blocked, approved
     };
     if (!approved) write(path.join(root, '.trecho/active.json'), { taskId: task.id, index });
-    const editor = await vscode.window.showTextDocument(doc, {
-      selection: new vscode.Range(range.start, range.start),
-      preview: false
-    });
-    editor.revealRange(range, vscode.TextEditorRevealType.InCenter);
     questionIndex = 0;
     detailsVisible = false;
     finalQuestionVisible = false;
     decorate();
-    await vscode.commands.executeCommand('trecho.guide');
+    if (reveal) await revealBlock(doc, range);
   }
   async function report(index) {
     const root = await selectRoot();
@@ -512,7 +505,6 @@ function activate(context) {
     });
     write(path.join(active.root, '.trecho/active.json'), { taskId: active.task.id, index: active.index });
     decorate();
-    await vscode.commands.executeCommand('trecho.guide');
   }
   function diagnostics(doc) {
     return vscode.languages.getDiagnostics(doc.uri) ?? [];
@@ -612,14 +604,25 @@ function activate(context) {
     write(path.join(root, '.trecho/task.json'), task);
     await open(root, task, 0);
   }
-  context.subscriptions.push(vscode.commands.registerCommand('trecho.guide', guarded(async () => {
-    if (!active) throw new Error('Abra uma etapa para ver o guia.');
+  async function revealBlock(doc, range) {
+    const cursor = new vscode.Range(range.start, range.start);
+    const editor = await vscode.window.showTextDocument(doc, { selection: cursor, preview: false });
+    editor.revealRange(range, vscode.TextEditorRevealType.InCenter);
+  }
+  context.subscriptions.push(vscode.commands.registerCommand('trecho.reveal', guarded(async () => {
+    if (!active) throw new Error('Nenhum trecho marcado.');
     const block = blockIn(active.doc);
     if (!block) throw new Error('O trecho mudou fora das linhas marcadas. Reabra a etapa.');
-    const cursor = new vscode.Range(block.range.start, block.range.start);
-    const editor = await vscode.window.showTextDocument(active.doc, { selection: cursor, preview: false });
-    editor.revealRange(block.range, vscode.TextEditorRevealType.InCenter);
-    await vscode.commands.executeCommand('editor.action.showHover');
+    await revealBlock(active.doc, block.range);
+  })));
+  context.subscriptions.push(vscode.commands.registerCommand('trecho.guide', guarded(async () => {
+    await vscode.commands.executeCommand(guideId + '.focus');
+  })));
+  context.subscriptions.push(vscode.commands.registerCommand('trecho.toggleMarking', guarded(async () => {
+    const next = !markingVisible;
+    await context.workspaceState?.update('trecho.markingVisible', next);
+    markingVisible = next;
+    decorate();
   })));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.reflect', guarded(async () => {
     await vscode.commands.executeCommand('trecho.guide');
@@ -627,12 +630,12 @@ function activate(context) {
   context.subscriptions.push(vscode.commands.registerCommand('trecho.nextQuestion', guarded(async () => {
     if (!active) throw new Error('Abra uma etapa para ver as perguntas.');
     questionIndex = (questionIndex + 1) % questionsFor(active.step).length;
-    await vscode.commands.executeCommand('trecho.guide');
+    renderGuide();
   })));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.toggleDetails', guarded(async () => {
     if (!active) throw new Error('Abra uma etapa para ver a dica.');
     detailsVisible = !detailsVisible;
-    await vscode.commands.executeCommand('trecho.guide');
+    renderGuide();
   })));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.hypothesis', guarded(async () => {
     if (!active) throw new Error('Abra uma etapa para anotar sua hipótese.');
@@ -646,7 +649,7 @@ function activate(context) {
     write(path.join(lesson.root, '.trecho', `reflection-${lesson.key}.json`), {
       taskId: lesson.task.id, answer: answer.trim()
     });
-    await vscode.commands.executeCommand('trecho.guide');
+    renderGuide();
   })));
   async function openAssistant(provider) {
     const command = provider === 'claude' ? 'claude-vscode.focus' : 'chatgpt.openSidebar';
@@ -679,7 +682,7 @@ function activate(context) {
     if (guidePhase().kind !== 'solution') return;
     finalQuestionVisible = true;
     detailsVisible = false;
-    await vscode.commands.executeCommand('trecho.guide');
+    renderGuide();
   })));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.finishLesson', guarded(async () => {
     if (guidePhase().kind !== 'solution') return;
@@ -701,7 +704,8 @@ function activate(context) {
   })));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.menu', guarded(async () => {
     const choices = active ? [
-      { label: '$(lightbulb) Voltar ao guia', description: 'Continuar a etapa marcada', command: 'trecho.guide' },
+      { label: 'Ver ações do trecho', description: 'Abrir na barra lateral', command: 'trecho.guide' },
+      { label: markingVisible ? 'Ocultar marcação' : 'Mostrar marcação', command: 'trecho.toggleMarking' },
       { label: '$(edit) Anotar minha ideia', description: 'Registrar sua hipótese antes de editar', command: 'trecho.hypothesis' },
       { label: '$(list-unordered) Ver etapas', description: 'Abrir a tarefa atual', command: 'trecho.report' },
       { label: '$(diff) Comparar alterações', description: 'Ver antes e depois', command: 'trecho.diff' }
@@ -753,7 +757,7 @@ function activate(context) {
     if (result === 'approved') {
       void vscode.window.showInformationMessage(`Trecho: ${feedback}`);
       await autoOpen(active.root);
-    } else await vscode.commands.executeCommand('trecho.guide');
+    } else decorate();
   })));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.setup', guarded(async () => {
     const root = await selectRoot();
@@ -774,7 +778,7 @@ function activate(context) {
     if (!choice) return;
     if (choice === 'Praticar sem IA') return startLocal(root);
     register(root);
-    const prompt = 'modo estudo trecho: use a tarefa real ou o desafio de LeetCode desta conversa. Mostre a primeira pergunta junto ao código e espere meu pedido de implementação.';
+    const prompt = 'modo estudo trecho: use a tarefa real ou o desafio de LeetCode desta conversa. Prepare a primeira pergunta para o painel Ver ações e espere meu pedido de implementação.';
     await vscode.env.clipboard.writeText(prompt);
     await openAssistant(choice === 'Iniciar com Codex' ? 'codex' : 'claude');
     void vscode.window.showInformationMessage('Mensagem pronta. Cole no mesmo chat e envie.');
@@ -811,7 +815,7 @@ function activate(context) {
   context.subscriptions.push(vscode.window.onDidChangeVisibleTextEditors(decorate));
   const watchers = new Map();
   const opening = new Set();
-  const autoOpen = guarded(async (root, quiet = false) => {
+  const autoOpen = guarded(async (root, quiet = false, reveal = true) => {
     if (opening.has(root)) return;
     const task = taskAt(root);
     if (!task) return;
@@ -831,12 +835,11 @@ function activate(context) {
       if (blocked && blocked.revision !== active.blocked?.revision) {
         active.blocked = blocked;
         decorate();
-        await vscode.commands.executeCommand('trecho.guide');
       }
       if (!solution || active.solution?.revision === solution.revision) return;
     }
     opening.add(root);
-    try { await open(root, task, next, quiet); }
+    try { await open(root, task, next, quiet, reveal && !sameStep); }
     finally { opening.delete(root); }
   });
   async function watch(root) {
@@ -859,7 +862,7 @@ function activate(context) {
     watcher.onDidChange(onChange);
     watcher.onDidDelete(onChange);
     watchers.set(root, watcher);
-    await autoOpen(root);
+    await autoOpen(root, true, false);
   }
   const syncFolders = guarded(async () => {
     const roots = new Set((vscode.workspace.workspaceFolders ?? [])

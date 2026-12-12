@@ -2,7 +2,7 @@
   "name": "trecho",
   "displayName": "Trecho",
   "publisher": "treino-local",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Estude tarefas de engenharia e LeetCode enquanto Codex ou Claude Code implementa.",
   "license": "MIT",
   "engines": { "vscode": "^1.90.0" },
@@ -11,11 +11,17 @@
   "activationEvents": ["onStartupFinished", "onUri"],
   "capabilities": { "untrustedWorkspaces": { "supported": false } },
   "contributes": {
+    "views": {
+      "explorer": [
+        { "type": "webview", "id": "trecho.guideView", "name": "Trecho: Ações", "visibility": "collapsed" }
+      ]
+    },
     "commands": [
       { "command": "trecho.start", "title": "Trecho: Iniciar prática" },
       { "command": "trecho.menu", "title": "Trecho: Abrir opções" },
       { "command": "trecho.local", "title": "Trecho: Praticar sem IA" },
-      { "command": "trecho.guide", "title": "Trecho: Abrir guia junto ao código" },
+      { "command": "trecho.guide", "title": "Trecho: Ver ações na lateral" },
+      { "command": "trecho.toggleMarking", "title": "Trecho: Mostrar ou ocultar marcação" },
       { "command": "trecho.implement", "title": "Trecho: Implementar com IA" },
       { "command": "trecho.nextQuestion", "title": "Trecho: Próxima pergunta" },
       { "command": "trecho.toggleDetails", "title": "Trecho: Mostrar ou ocultar dica" },

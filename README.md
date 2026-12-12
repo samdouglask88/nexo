@@ -19,7 +19,7 @@ Você também pode pedir “Use o Nexo junto com a skill de testes para estudar 
 
 ## Extensão Trecho para VS Code
 
-Use a extensão se quiser ver o bloco marcado e comparar as mudanças no editor. O fluxo da skill funciona pelo chat.
+Use a extensão se quiser ver o bloco marcado e comparar as mudanças no editor. O fluxo da skill funciona pelo chat. A extensão só abre as ações quando você clica em **Ver ações** acima do trecho ou no indicador **Trecho** na barra inferior. As ações ficam na lateral do Explorador, onde também é possível ocultar a marcação.
 
 ### Instalação da extensão
 
@@ -32,7 +32,7 @@ O Trecho configura `.codex/hooks.json` e `.claude/settings.local.json` no projet
 ### Uso da extensão
 
 1. Abra o projeto e converse sobre a tarefa ou o exercício. Em **Iniciar Trecho**, escolha **Estudar com Codex** ou **Estudar com Claude Code**. Cole a mensagem preparada nesse chat.
-2. Leia a pergunta perto do código. **Minha ideia** permite registrar sua abordagem e **Pista** dá um ponto de partida. Ambas são opcionais.
+2. Clique em **Ver ações** para ler a pergunta no painel lateral. **Anotar minha ideia** permite registrar sua abordagem e **Ver dica e critérios** dá um ponto de partida. Ambas são opcionais.
 3. Clique em **Implementar com IA** e envie o pedido copiado no mesmo chat. O assistente escreve e salva o código da etapa. O Trecho mostra o que mudou e por quê, com **Ver antes e depois** para comparar o código.
 4. Abra **Pergunta final** para conferir o entendimento. Você pode ver a resposta antes de concluir a etapa.
 

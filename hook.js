@@ -42,7 +42,7 @@ function instructions(root, provider, event) {
       })}`,
       'Use topic=engineering para tarefas reais e explore diagnóstico, decisões e testes. Use topic=leetcode para desafios de algoritmo, abordando exemplos, padrões, casos limite e complexidade. Use o desafio que o usuário indicou ou peça o enunciado quando faltar contexto.',
       'Use um bloco existente, pequeno e completo por etapa. Para LeetCode, se houver um arquivo de solução já iniciado, use a função desse arquivo. Se ainda não houver arquivo, pode criar um arquivo novo e dedicado com a assinatura e um corpo vazio em comentário; preserve qualquer arquivo existente. Fora desse esqueleto, aguarde a próxima interação antes de alterar código.',
-      'Separe mudanças independentes em mais de uma etapa. Se uma etapa precisar de importações e da função no mesmo arquivo, planeje blocos distintos em ordem. Faça a primeira pergunta específica ao trecho. Ao terminar, diga para abrir o guia no editor ou use vscode://treino-local.trecho/report.'
+      'Separe mudanças independentes em mais de uma etapa. Se uma etapa precisar de importações e da função no mesmo arquivo, planeje blocos distintos em ordem. Faça a primeira pergunta específica ao trecho. Ao terminar, indique o link Ver ações acima do código para abrir a pergunta na lateral. Se não houver um trecho marcado, use vscode://treino-local.trecho/report.'
     ].join('\n');
   }
   if (/^modo treino\b/i.test(prompt)) {
