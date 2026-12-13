@@ -59,17 +59,20 @@ function activate(context) {
     overviewRulerColor: new vscode.ThemeColor('gitDecoration.addedResourceForeground'),
     overviewRulerLane: vscode.OverviewRulerLane.Right
   });
-  const pendingText = vscode.window.createTextEditorDecorationType({ opacity: '0' });
+  const pendingText = vscode.window.createTextEditorDecorationType({ opacity: '0', color: 'transparent' });
+  const erasedText = vscode.window.createTextEditorDecorationType({});
   const writingCursor = vscode.window.createTextEditorDecorationType({
     before: { contentText: '▏', color: new vscode.ThemeColor('editorCursor.foreground'), width: '0px' }
   });
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
   const diffStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 99);
   const codeLensChanged = new vscode.EventEmitter();
+  const snapshotChanged = new vscode.EventEmitter();
   const snapshots = new Map();
-  context.subscriptions.push(...Object.values(frame), ...Object.values(changeMarks), addedLine, pendingText, writingCursor,
-    status, diffStatus, codeLensChanged);
+  context.subscriptions.push(...Object.values(frame), ...Object.values(changeMarks), addedLine, pendingText, erasedText,
+    writingCursor, status, diffStatus, codeLensChanged, snapshotChanged);
   context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider('trecho-original', {
+    onDidChange: snapshotChanged.event,
     provideTextDocumentContent(uri) {
       const content = snapshots.get(uri.toString());
       if (content === undefined) throw new Error('O original desta etapa não está mais disponível.');
@@ -78,11 +81,15 @@ function activate(context) {
   }));
   context.subscriptions.push(vscode.workspace.onDidCloseTextDocument(doc => {
     if (doc.uri.scheme === 'trecho-original') snapshots.delete(doc.uri.toString());
+    if (following?.demo && following.doc.uri.toString() === doc.uri.toString()) {
+      stopFollowing();
+    }
   }));
   let active;
   let following;
   let followOpening;
   let writing;
+  let demoTimer;
   const followRequest = '.trecho/nexo-follow.json';
   const followReady = '.trecho/nexo-follow-ready.json';
   const followCapability = '.trecho/nexo-editor.json';
@@ -123,10 +130,11 @@ function activate(context) {
     'trecho.menu', 'trecho.report', 'trecho.reveal', 'trecho.toggleMarking', 'trecho.nextQuestion',
     'trecho.toggleDetails', 'trecho.hypothesis', 'trecho.reviewLocal', 'trecho.copyReview',
     'trecho.implement', 'trecho.diff', 'trecho.finalQuestion', 'trecho.finishLesson', 'trecho.stopFollow',
-    'trecho.finishWriting'
+    'trecho.finishWriting', 'trecho.demo'
   ];
   let guideView;
   let markingVisible = context.workspaceState?.get('trecho.markingVisible', true) ?? true;
+  const showsMarking = () => following?.visible ?? markingVisible;
 
   function escapeHtml(value) {
     return String(value).replace(/[&<>"']/g, char => ({
@@ -142,15 +150,16 @@ function activate(context) {
     let body;
     if (following) {
       body = '<h2>' + escapeHtml(following.title) + '</h2>' +
-        paragraph(writing ? 'Mostrando a escrita do código salvo.' :
+        paragraph(writing ? (writing.phase === 'erasing' ? 'Apagando o código antigo.' : 'Escrevendo o código novo.') :
           'O contorno marca o bloco planejado. As linhas novas ou alteradas recebem + e as removidas recebem −.') +
         (writing ? action('Mostrar tudo agora', 'trecho.finishWriting') : '') +
         action('Ver antes e depois', 'trecho.diff', true) +
         '<footer>' + action('Ir ao bloco', 'trecho.reveal') +
-        action(markingVisible ? 'Ocultar marcação' : 'Mostrar marcação', 'trecho.toggleMarking') +
+        action(showsMarking() ? 'Ocultar marcação' : 'Mostrar marcação', 'trecho.toggleMarking') +
         action('Parar de acompanhar', 'trecho.stopFollow') + '</footer>';
     } else if (!active) {
       body = '<h2>Nenhum trecho marcado</h2><p>Para estudar uma tarefa com a IA, chame o Nexo no chat.</p>' +
+        action('Testar efeito de escrita', 'trecho.demo', true) +
         action('Abrir opções da extensão', 'trecho.menu');
     } else {
       const { step, task, index, solution, blocked } = active;
@@ -308,6 +317,7 @@ function activate(context) {
     clearTimeout(current.timer);
     for (const editor of writingEditors(current.doc)) {
       editor.setDecorations(pendingText, []);
+      editor.setDecorations(erasedText, []);
       editor.setDecorations(writingCursor, []);
     }
     current.resolve();
@@ -322,23 +332,34 @@ function activate(context) {
     if (before === after) return;
     following.lastText = after;
     finishWriting();
-    if (!markingVisible || !writingEditors(doc).length ||
+    if (!showsMarking() || !writingEditors(doc).length ||
         !vscode.workspace.getConfiguration('trecho').get('animateChanges', true) ||
         vscode.workspace.getConfiguration('workbench').get('reduceMotion') === 'on' ||
         vscode.workspace.getConfiguration('editor').get('accessibilitySupport') === 'on') return;
 
     const changes = lineChanges(before, after);
-    if (changes.added.length > 80) return;
+    if (changes.added.length + changes.removed.length > 80) return;
     const removedAt = new Map();
     for (const removal of changes.removed) {
-      removedAt.set(removal.at, removedAt.has(removal.at) ? undefined : removal.text);
+      if (!removedAt.has(removal.at)) removedAt.set(removal.at, []);
+      removedAt.get(removal.at).push(removal.text);
     }
     const spans = [];
+    const deletions = new Map();
+    function addDeletion(line, column, chars) {
+      if (!chars.length) return;
+      const at = Math.min(line, doc.lineCount - 1);
+      const key = at + ':' + column;
+      const entry = deletions.get(key) ?? { line: at, column, chars: [] };
+      if (entry.chars.length) entry.chars.push(' ', '·', ' ');
+      entry.chars.push(...chars.slice(0, 140));
+      deletions.set(key, entry);
+    }
     let total = 0;
     for (const line of changes.added) {
       const text = doc.lineAt(line).text;
       if (text.length > 10000) return;
-      const previous = removedAt.get(line) ?? '';
+      const previous = removedAt.get(line)?.shift() ?? '';
       const oldChars = Array.from(previous);
       const newChars = Array.from(text);
       let first = 0;
@@ -350,35 +371,53 @@ function activate(context) {
         oldEnd--;
       }
       const offset = [newChars.slice(0, first).join('').length];
+      addDeletion(line, offset[0], oldChars.slice(first, oldEnd));
       for (let index = first; index < last; index++) offset.push(offset.at(-1) + newChars[index].length);
       if (offset.length < 2) continue;
       spans.push({ line, offset, from: total });
       total += offset.length - 1;
     }
-    if (!total) return;
+    for (const [line, texts] of removedAt) {
+      for (const text of texts) addDeletion(line, 0, Array.from(text.slice(0, 140)));
+    }
+    const erasures = Array.from(deletions.values());
+    if (!total && !erasures.length) return;
     let resolve;
     const done = new Promise(complete => { resolve = complete; });
-    const job = { doc, timer: undefined, done, resolve };
+    const job = { doc, timer: undefined, done, resolve, phase: erasures.length ? 'erasing' : 'writing' };
     writing = job;
     const started = Date.now();
-    const duration = Math.min(1800, Math.max(420, total * 24));
+    const eraseDuration = erasures.length ? 1000 : 0;
+    const typeDuration = total ? Math.min(2800, Math.max(1150, total * 37)) : 0;
     const editors = writingEditors(doc);
+    for (const editor of editors) {
+      if (editor.selection?.isEqual?.(following.selection)) {
+        const start = editor.selection.start;
+        editor.selection = new vscode.Selection(start, start);
+      }
+    }
     const editor = vscode.window.activeTextEditor;
+    const firstLine = Math.min(spans[0]?.line ?? Infinity, erasures[0]?.line ?? Infinity);
     if (editors.includes(editor) && !editor.visibleRanges?.some(range =>
-      range.start.line <= spans[0].line && spans[0].line <= range.end.line)) {
-      editor.revealRange(doc.lineAt(spans[0].line).range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+      range.start.line <= firstLine && firstLine <= range.end.line)) {
+      editor.revealRange(doc.lineAt(firstLine).range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
     }
 
     function frame() {
       if (writing !== job) return;
       const elapsed = Date.now() - started;
       const editors = writingEditors(doc);
-      if (!editors.length || elapsed >= duration) {
+      if (!editors.length || elapsed >= eraseDuration + typeDuration) {
         finishWriting();
         decorate();
         return;
       }
-      const revealed = Math.floor(total * elapsed / duration);
+      const erasing = elapsed < eraseDuration;
+      if (!erasing && job.phase === 'erasing') {
+        job.phase = 'writing';
+        decorate();
+      }
+      const revealed = erasing ? 0 : Math.floor(total * (elapsed - eraseDuration) / typeDuration);
       const hidden = [];
       let cursor;
       for (const span of spans) {
@@ -386,12 +425,33 @@ function activate(context) {
         if (remainingFrom >= span.offset.length - 1) continue;
         const start = new vscode.Position(span.line, span.offset[remainingFrom]);
         const end = new vscode.Position(span.line, span.offset.at(-1));
-        cursor ??= new vscode.Range(start, start);
+        cursor ??= new vscode.Range(start, new vscode.Position(span.line, span.offset[remainingFrom + 1]));
         hidden.push(new vscode.Range(start, end));
       }
+      const oldText = erasing ? erasures.flatMap(({ line, column, chars }) => {
+        const progress = Math.max(0, (elapsed - 220) / (eraseDuration - 220));
+        const remaining = Math.ceil(chars.length * (1 - progress));
+        if (!remaining) return [];
+        const text = doc.lineAt(line).text;
+        const start = new vscode.Position(line, column);
+        const hasNext = column < text.length;
+        const nextWidth = hasNext && text.codePointAt(column) > 0xffff ? 2 : 1;
+        const anchor = hasNext
+          ? new vscode.Range(start, new vscode.Position(line, column + nextWidth))
+          : new vscode.Range(new vscode.Position(line, Math.max(0, column - 1)), start);
+        return [{
+          range: anchor,
+          renderOptions: { [hasNext ? 'before' : 'after']: {
+            contentText: chars.slice(0, remaining).join('') + '▏',
+            color: new vscode.ThemeColor('editor.foreground'),
+            backgroundColor: new vscode.ThemeColor('diffEditor.removedTextBackground')
+          } }
+        }];
+      }) : [];
       for (const editor of editors) {
         editor.setDecorations(pendingText, hidden);
-        editor.setDecorations(writingCursor, cursor ? [cursor] : []);
+        editor.setDecorations(erasedText, oldText);
+        editor.setDecorations(writingCursor, cursor && !erasing ? [cursor] : []);
       }
       job.timer = setTimeout(frame, 25);
     }
@@ -402,11 +462,11 @@ function activate(context) {
     return Math.min(doc.lineCount - 1,
       block.range.start.line + Math.min(relative, Math.max(0, count - 1)));
   }
-  context.subscriptions.push(vscode.languages.registerCodeLensProvider({ scheme: 'file' }, {
+  context.subscriptions.push(vscode.languages.registerCodeLensProvider([{ scheme: 'file' }, { scheme: 'trecho-original' }], {
     onDidChangeCodeLenses: codeLensChanged.event,
     provideCodeLenses(doc) {
       const target = following || active;
-      const block = markingVisible ? markedBlock(doc, target) : undefined;
+      const block = showsMarking() ? markedBlock(doc, target) : undefined;
       if (!block) return [];
       const changes = changesFor(target, block);
       const at = block.fileDiff
@@ -445,7 +505,7 @@ function activate(context) {
       const segments = { single: [], top: [], middle: [], bottom: [] };
       const markers = { added: [], removed: [], unchanged: [] };
       const inserted = [];
-      const block = markingVisible && current && editor.document.uri.toString() === target.doc.uri.toString()
+      const block = showsMarking() && current && editor.document.uri.toString() === target.doc.uri.toString()
         ? current : undefined;
       if (block) {
         const first = block.range.start.line;
@@ -513,7 +573,7 @@ function activate(context) {
       : phase === 'saved' ? (localTask(active.task) ? 'Conferir' : 'Voltar ao chat')
       : phase === 'editing' ? 'Salvar' : phase === 'retry' ? 'Tentar de novo'
         : phase === 'outdated' ? 'Reabrir etapa' : 'Ver ações';
-    status.text = following ? (writing ? '$(edit) Nexo · Escrevendo'
+    status.text = following ? (writing ? (writing.phase === 'erasing' ? '$(edit) Nexo · Apagando' : '$(edit) Nexo · Escrevendo')
       : (changes.added.length || changes.removed.length) ? '$(diff) Nexo · Ver mudanças' : '$(eye) Nexo · Bloco marcado')
       : active ? `$(lightbulb) Trecho ${active.index + 1}/${active.task.steps.length} · ${next}`
       : '$(play) Iniciar Trecho';
@@ -747,10 +807,33 @@ function activate(context) {
     write(path.join(root, '.trecho/task.json'), task);
     await open(root, task, 0);
   }
-  async function revealBlock(doc, range) {
-    const cursor = new vscode.Range(range.start, range.start);
-    const editor = await vscode.window.showTextDocument(doc, { selection: cursor, preview: false });
+  async function revealBlock(doc, range, select = false) {
+    const selection = select ? range : new vscode.Range(range.start, range.start);
+    const editor = await vscode.window.showTextDocument(doc, { selection, preview: false });
     editor.revealRange(range, vscode.TextEditorRevealType.InCenter);
+  }
+  async function beginFollowing({ doc, range, root, key, title, demo = false }) {
+    finishWriting();
+    clearTimeout(demoTimer);
+    const fullBefore = doc.getText();
+    const startOffset = doc.offsetAt(range.start);
+    const endOffset = doc.offsetAt(range.end);
+    const target = {
+      doc, root, key, title, demo, visible: true, selection: range, fullBefore, lastText: normalize(fullBefore),
+      prefix: fullBefore.slice(0, startOffset), suffix: fullBefore.slice(endOffset),
+      before: normalize(fullBefore.slice(startOffset, endOffset))
+    };
+    following = target;
+    decorate();
+    await revealBlock(doc, range, true);
+    return target;
+  }
+  function stopFollowing() {
+    clearTimeout(demoTimer);
+    finishWriting();
+    following = undefined;
+    followOpening = undefined;
+    decorate();
   }
   const openFollow = guarded(async root => {
     const requestPath = path.join(root, followRequest);
@@ -778,19 +861,12 @@ function activate(context) {
       if (request.endLine > doc.lineCount) return;
       const start = doc.lineAt(request.startLine - 1).range.start;
       const end = doc.lineAt(request.endLine - 1).range.end;
-      const fullBefore = doc.getText();
-      const startOffset = doc.offsetAt(start);
-      const endOffset = doc.offsetAt(end);
-      following = {
-        root, key: hash(JSON.stringify([root, request.id])), doc, fullBefore, lastText: normalize(fullBefore),
-        title: typeof request.title === 'string' && request.title.trim() ? request.title.trim().slice(0, 160) : path.basename(file),
-        prefix: fullBefore.slice(0, startOffset), suffix: fullBefore.slice(endOffset),
-        before: normalize(fullBefore.slice(startOffset, endOffset))
-      };
-      decorate();
-      await revealBlock(doc, new vscode.Range(start, end));
-      if (followOpening === opening && read(requestPath)?.id === request.id) {
-        write(readyPath, { id: request.id, status: 'ready', marked: markingVisible });
+      const target = await beginFollowing({
+        doc, range: new vscode.Range(start, end), root, key: hash(JSON.stringify([root, request.id])),
+        title: typeof request.title === 'string' && request.title.trim() ? request.title.trim().slice(0, 160) : path.basename(file)
+      });
+      if (following === target && followOpening === opening && read(requestPath)?.id === request.id) {
+        write(readyPath, { id: request.id, status: 'ready', marked: target.visible, effect: 'erase-write' });
       }
     } finally {
       if (followOpening === opening) followOpening = undefined;
@@ -809,18 +885,43 @@ function activate(context) {
     await vscode.commands.executeCommand(guideId + '.focus');
   })));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.toggleMarking', guarded(async () => {
-    const next = !markingVisible;
-    await context.workspaceState?.update('trecho.markingVisible', next);
-    markingVisible = next;
-    if (!markingVisible) finishWriting();
+    if (following) {
+      following.visible = !following.visible;
+    } else {
+      const next = !markingVisible;
+      await context.workspaceState?.update('trecho.markingVisible', next);
+      markingVisible = next;
+    }
+    if (!showsMarking()) finishWriting();
     decorate();
   })));
-  context.subscriptions.push(vscode.commands.registerCommand('trecho.stopFollow', () => {
-    finishWriting();
-    following = undefined;
-    followOpening = undefined;
-    decorate();
-  }));
+  context.subscriptions.push(vscode.commands.registerCommand('trecho.stopFollow', stopFollowing));
+  context.subscriptions.push(vscode.commands.registerCommand('trecho.followSelection', guarded(async () => {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || editor.document.uri.scheme !== 'file') throw new Error('Abra um arquivo do projeto no editor.');
+    const { document: doc, selection } = editor;
+    if (doc.isDirty) throw new Error('Salve o arquivo antes de marcar o trecho.');
+    const endLine = selection.end.character === 0 && selection.end.line > selection.start.line
+      ? selection.end.line - 1 : selection.end.line;
+    const range = new vscode.Range(doc.lineAt(selection.start.line).range.start, doc.lineAt(endLine).range.end);
+    const root = vscode.workspace.getWorkspaceFolder(doc.uri)?.uri.fsPath;
+    await beginFollowing({ doc, range, root, key: randomUUID(), title: 'Edição acompanhada' });
+  })));
+  context.subscriptions.push(vscode.commands.registerCommand('trecho.demo', guarded(async () => {
+    const key = randomUUID();
+    const uri = vscode.Uri.from({ scheme: 'trecho-original', path: `/demo-${key}/Exemplo-Nexo.js` });
+    const before = 'function anoValido(ano) {\n  return ano >= 0;\n}\n';
+    const after = 'function anoValido(ano) {\n  return Number.isInteger(ano) && ano >= 1;\n}\n';
+    snapshots.set(uri.toString(), before);
+    const doc = await vscode.workspace.openTextDocument(uri);
+    const range = doc.lineAt(1).range;
+    const target = await beginFollowing({ doc, range, key, title: 'Demonstração do Nexo', demo: true });
+    demoTimer = setTimeout(() => {
+      if (following !== target) return;
+      snapshots.set(uri.toString(), after);
+      snapshotChanged.fire(uri);
+    }, 1000);
+  })));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.finishWriting', () => {
     finishWriting();
     decorate();
@@ -1028,6 +1129,7 @@ function activate(context) {
     if (!writing) {
       for (const editor of editors) {
         editor.setDecorations(pendingText, []);
+        editor.setDecorations(erasedText, []);
         editor.setDecorations(writingCursor, []);
       }
     }
@@ -1119,6 +1221,7 @@ function activate(context) {
   });
   context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(syncFolders));
   context.subscriptions.push({ dispose: () => {
+    clearTimeout(demoTimer);
     finishWriting();
     for (const watcher of watchers.values()) watcher.dispose();
   } });

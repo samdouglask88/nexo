@@ -34,7 +34,7 @@ async function main([file, first, last, title]) {
   const source = await fs.realpath(file);
   if (!(await fs.stat(source)).isFile()) throw new Error('O caminho não é um arquivo.');
   const editor = await findEditor(source);
-  if (!editor) return { status: 'unavailable' };
+  if (!editor) return { status: 'unavailable', reason: 'editor-not-found' };
 
   const id = randomUUID();
   const requestPath = path.join(editor.stateDir, 'nexo-follow.json');
@@ -47,15 +47,15 @@ async function main([file, first, last, title]) {
     await fs.rm(temporary, { force: true });
   }
 
-  const expiresAt = Date.now() + 3000;
+  const expiresAt = Date.now() + 5500;
   do {
     const reply = await readJson(path.join(editor.stateDir, 'nexo-follow-ready.json'));
     if (reply?.id === id && ['ready', 'unsaved'].includes(reply.status)) {
-      return { status: reply.status, marked: reply.marked === true };
+      return { status: reply.status, marked: reply.marked === true, effect: reply.effect };
     }
     await delay(80);
   } while (Date.now() < expiresAt);
-  return { status: 'unavailable' };
+  return { status: 'unavailable', reason: 'editor-did-not-reply' };
 }
 
 main(process.argv.slice(2)).then(result => console.log(JSON.stringify(result))).catch(error => {
