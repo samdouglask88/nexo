@@ -47,7 +47,7 @@ async function main([file, first, last, title]) {
     await fs.rm(temporary, { force: true });
   }
 
-  const expiresAt = Date.now() + 2000;
+  const expiresAt = Date.now() + 3000;
   do {
     const reply = await readJson(path.join(editor.stateDir, 'nexo-follow-ready.json'));
     if (reply?.id === id && ['ready', 'unsaved'].includes(reply.status)) {

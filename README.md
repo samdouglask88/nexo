@@ -6,9 +6,9 @@ O Nexo ensina as decisões por trás do código que o Codex ou o Claude Code esc
 
 A skill conduz o estudo no mesmo chat da tarefa. A IA faz uma pergunta por vez e mostra a proposta antes de escrever. Você vê o que cada bloco fará diferente, por quê e como verificar. Depois de autorizar aquela correção, a IA escreve o código e explica o que de fato mudou.
 
-Com a [extensão Trecho 0.12.1](https://github.com/samdouglask88/nexo/releases/tag/v0.12.1) no VS Code, o Nexo abre e contorna cada bloco antes de editar. Conforme as alterações aparecem no editor, as linhas recebem as marcações de adição e remoção. Clique em **Nexo · Acompanhar mudança** para abrir a comparação ou parar de acompanhar. Em sessões sem acesso ao editor, o Nexo indica o arquivo e a linha no chat.
+Em uma lista de correções, diga **próximo passo** para ver a proposta do próximo item. Depois de ler, diga **pode implementar**. Com a [extensão Trecho 0.13.0](https://github.com/samdouglask88/nexo/releases/tag/v0.13.0), o Nexo abre e marca cada bloco no VS Code. Quando a IA salva, o texto novo aparece aos poucos no próprio editor. Clique em **Nexo · Ver mudanças** para comparar. Em sessões sem acesso ao editor, o Nexo indica o arquivo e a linha no chat.
 
-Baixe o [ZIP do Nexo](https://github.com/samdouglask88/nexo/releases/tag/nexo-skill-v1.2.0) e extraia a pasta `nexo` completa para o diretório de skills do seu assistente. A pasta inclui o script que conecta a skill à extensão. O código da skill fica em [`skills/nexo`](skills/nexo).
+Baixe o [ZIP do Nexo](https://github.com/samdouglask88/nexo/releases/tag/nexo-skill-v1.3.0) e extraia a pasta `nexo` completa para o diretório de skills do seu assistente. A pasta inclui o script que conecta a skill à extensão. O código da skill fica em [`skills/nexo`](skills/nexo).
 
 | Assistente | Caminho do arquivo | Como chamar |
 | --- | --- | --- |
