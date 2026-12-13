@@ -76,6 +76,11 @@ function activate(context) {
     if (doc.uri.scheme === 'trecho-original') snapshots.delete(doc.uri.toString());
   }));
   let active;
+  let following;
+  let followOpening;
+  const followRequest = '.trecho/nexo-follow.json';
+  const followReady = '.trecho/nexo-follow-ready.json';
+  const followCapability = '.trecho/nexo-editor.json';
   let questionIndex = 0;
   let detailsVisible = false;
   let finalQuestionVisible = false;
@@ -112,7 +117,7 @@ function activate(context) {
   const guideCommands = [
     'trecho.menu', 'trecho.report', 'trecho.reveal', 'trecho.toggleMarking', 'trecho.nextQuestion',
     'trecho.toggleDetails', 'trecho.hypothesis', 'trecho.reviewLocal', 'trecho.copyReview',
-    'trecho.implement', 'trecho.diff', 'trecho.finalQuestion', 'trecho.finishLesson'
+    'trecho.implement', 'trecho.diff', 'trecho.finalQuestion', 'trecho.finishLesson', 'trecho.stopFollow'
   ];
   let guideView;
   let markingVisible = context.workspaceState?.get('trecho.markingVisible', true) ?? true;
@@ -129,7 +134,14 @@ function activate(context) {
       '<a' + (primary ? ' class="primary"' : '') + ' href="command:' + command + '">' + label + '</a>';
     const paragraph = value => '<p>' + escapeHtml(value) + '</p>';
     let body;
-    if (!active) {
+    if (following) {
+      body = '<h2>' + escapeHtml(following.title) + '</h2>' +
+        paragraph('O contorno marca o bloco planejado. As linhas novas ou alteradas recebem + e as removidas recebem −.') +
+        action('Ver antes e depois', 'trecho.diff', true) +
+        '<footer>' + action('Ir ao bloco', 'trecho.reveal') +
+        action(markingVisible ? 'Ocultar marcação' : 'Mostrar marcação', 'trecho.toggleMarking') +
+        action('Parar de acompanhar', 'trecho.stopFollow') + '</footer>';
+    } else if (!active) {
       body = '<h2>Nenhum trecho marcado</h2><p>Para estudar uma tarefa com a IA, chame o Nexo no chat.</p>' +
         action('Abrir opções da extensão', 'trecho.menu');
     } else {
@@ -254,16 +266,29 @@ function activate(context) {
     return { key, state, review, request, solution, blocked,
       approved: matches(review, state) && review.result === 'approved' };
   }
-  function blockIn(doc) {
-    if (!active) return undefined;
+  function blockIn(doc, target = active) {
+    if (!target) return undefined;
     const full = doc.getText();
-    if (!full.startsWith(active.prefix) || !full.endsWith(active.suffix) ||
-        full.length < active.prefix.length + active.suffix.length) return undefined;
-    const end = full.length - active.suffix.length;
+    if (!full.startsWith(target.prefix) || !full.endsWith(target.suffix) ||
+        full.length < target.prefix.length + target.suffix.length) return undefined;
+    const end = full.length - target.suffix.length;
     return {
-      range: new vscode.Range(doc.positionAt(active.prefix.length), doc.positionAt(end)),
-      text: normalize(full.slice(active.prefix.length, end))
+      range: new vscode.Range(doc.positionAt(target.prefix.length), doc.positionAt(end)),
+      text: normalize(full.slice(target.prefix.length, end))
     };
+  }
+  function markedBlock(doc, target) {
+    if (!target || doc.uri.toString() !== target.doc.uri.toString()) return undefined;
+    const block = blockIn(doc, target);
+    if (block || target !== following) return block;
+    const full = doc.getText();
+    return {
+      range: new vscode.Range(doc.positionAt(0), doc.positionAt(full.length)),
+      text: normalize(full), fileDiff: true
+    };
+  }
+  function changesFor(target, block) {
+    return lineChanges(block.fileDiff ? normalize(target.fullBefore) : target.before, block.text);
   }
   function deletionAnchor(block, relative, doc) {
     const count = block.text ? block.text.replace(/\n$/, '').split('\n').length : 0;
@@ -273,16 +298,19 @@ function activate(context) {
   context.subscriptions.push(vscode.languages.registerCodeLensProvider({ scheme: 'file' }, {
     onDidChangeCodeLenses: codeLensChanged.event,
     provideCodeLenses(doc) {
-      if (!markingVisible || !active || doc.uri.toString() !== active.doc.uri.toString()) return [];
-      const block = blockIn(doc);
+      const target = following || active;
+      const block = markingVisible ? markedBlock(doc, target) : undefined;
       if (!block) return [];
-      const position = new vscode.Position(block.range.start.line, 0);
+      const changes = changesFor(target, block);
+      const at = block.fileDiff
+        ? Math.min(changes.added[0] ?? doc.lineCount - 1, changes.removed[0]?.at ?? doc.lineCount - 1)
+        : block.range.start.line;
+      const position = new vscode.Position(Math.min(at, doc.lineCount - 1), 0);
       const range = new vscode.Range(position, position);
       const lenses = [new vscode.CodeLens(range, {
-        title: 'Trecho · Ver ações',
+        title: following ? 'Nexo · Acompanhar mudança' : 'Trecho · Ver ações',
         command: 'trecho.guide'
       })];
-      const changes = lineChanges(active.before, block.text);
       const removedByLine = new Map();
       for (const removed of changes.removed) {
         const row = deletionAnchor(block, removed.at, doc);
@@ -303,19 +331,20 @@ function activate(context) {
     }
   }));
   function decorate() {
-    let changes = active ? lineChanges(active.before, active.current) : { added: [], removed: [] };
+    const target = following || active;
+    const current = target && markedBlock(target.doc, target);
+    const changes = current ? changesFor(target, current) : { added: [], removed: [] };
     for (const editor of vscode.window.visibleTextEditors) {
-      const match = markingVisible && active && editor.document.uri.toString() === active.doc.uri.toString();
       const segments = { single: [], top: [], middle: [], bottom: [] };
       const markers = { added: [], removed: [], unchanged: [] };
       const inserted = [];
-      const block = match ? blockIn(editor.document) : undefined;
+      const block = markingVisible && current && editor.document.uri.toString() === target.doc.uri.toString()
+        ? current : undefined;
       if (block) {
-        changes = lineChanges(active.before, block.text);
         const first = block.range.start.line;
         const last = block.range.end.character === 0 && block.range.end.line > first
           ? block.range.end.line - 1 : block.range.end.line;
-        for (let line = first; line <= last; line++) {
+        for (let line = first; !block.fileDiff && line <= last; line++) {
           const documentLine = editor.document.lineAt(line);
           const range = documentLine.range.isEmpty
             ? documentLine.rangeIncludingLineBreak : documentLine.range;
@@ -357,7 +386,7 @@ function activate(context) {
             marked.add(anchor - first);
           }
         }
-        for (let line = first; line <= last; line++) {
+        for (let line = first; !block.fileDiff && line <= last; line++) {
           if (marked.has(line - first)) continue;
           const range = markerRange(line - first);
           if (range) markers.unchanged.push(range);
@@ -372,18 +401,19 @@ function activate(context) {
       editor.setDecorations(addedLine, inserted);
     }
     codeLensChanged.fire();
-    const phase = guidePhase().kind;
+    const phase = following ? 'idle' : guidePhase().kind;
     const next = phase === 'solution' ? 'Ver solução' : phase === 'waiting' ? 'Pedido à IA'
       : phase === 'saved' ? (localTask(active.task) ? 'Conferir' : 'Voltar ao chat')
       : phase === 'editing' ? 'Salvar' : phase === 'retry' ? 'Tentar de novo'
         : phase === 'outdated' ? 'Reabrir etapa' : 'Ver ações';
-    status.text = active ? `$(lightbulb) Trecho ${active.index + 1}/${active.task.steps.length} · ${next}`
+    status.text = following ? '$(eye) Nexo · Acompanhar mudança'
+      : active ? `$(lightbulb) Trecho ${active.index + 1}/${active.task.steps.length} · ${next}`
       : '$(play) Iniciar Trecho';
-    status.command = active ? 'trecho.guide' : 'trecho.menu';
-    status.tooltip = active ? 'Abrir ações do trecho na barra lateral'
+    status.command = target ? 'trecho.guide' : 'trecho.menu';
+    status.tooltip = target ? 'Abrir ações do trecho na barra lateral'
       : 'Iniciar prática com IA ou sem IA';
     status.show();
-    if (active && (changes.added.length || changes.removed.length)) {
+    if (target && (changes.added.length || changes.removed.length)) {
       diffStatus.text = `$(diff) +${changes.added.length} -${changes.removed.length}`;
       diffStatus.tooltip = changes.added.length || changes.removed.length
         ? 'Comparar esta etapa com o código original'
@@ -472,6 +502,7 @@ function activate(context) {
     if (selected?.available) await open(root, task, selected.index);
   }
   async function saved(doc) {
+    if (following?.doc.uri.toString() === doc.uri.toString()) return;
     if (!active || doc.uri.toString() !== active.doc.uri.toString()) return;
     if (taskAt(active.root)?.id !== active.task.id) {
       active = undefined;
@@ -609,11 +640,57 @@ function activate(context) {
     const editor = await vscode.window.showTextDocument(doc, { selection: cursor, preview: false });
     editor.revealRange(range, vscode.TextEditorRevealType.InCenter);
   }
+  const openFollow = guarded(async root => {
+    const requestPath = path.join(root, followRequest);
+    const readyPath = path.join(root, followReady);
+    const request = read(requestPath);
+    if (!request || typeof request.id !== 'string' || !request.id || typeof request.file !== 'string' ||
+        path.isAbsolute(request.file) || !Number.isInteger(request.startLine) ||
+        !Number.isInteger(request.endLine) || request.startLine < 1 || request.endLine < request.startLine) return;
+    if (read(readyPath)?.id === request.id ||
+        (followOpening?.id === request.id && followOpening.root === root)) return;
+    const opening = { id: request.id, root };
+    followOpening = opening;
+    try {
+      const realRoot = fs.realpathSync(root);
+      const file = fs.realpathSync(path.resolve(root, request.file));
+      const relative = path.relative(realRoot, file);
+      if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) return;
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+      if (followOpening !== opening || read(requestPath)?.id !== request.id || !watchers.has(root)) return;
+      if (doc.isDirty) {
+        write(readyPath, { id: request.id, status: 'unsaved' });
+        return;
+      }
+      if (request.endLine > doc.lineCount) return;
+      const start = doc.lineAt(request.startLine - 1).range.start;
+      const end = doc.lineAt(request.endLine - 1).range.end;
+      const fullBefore = doc.getText();
+      const startOffset = doc.offsetAt(start);
+      const endOffset = doc.offsetAt(end);
+      following = {
+        root, key: hash(JSON.stringify([root, request.id])), doc, fullBefore,
+        title: typeof request.title === 'string' && request.title.trim() ? request.title.trim().slice(0, 160) : path.basename(file),
+        prefix: fullBefore.slice(0, startOffset), suffix: fullBefore.slice(endOffset),
+        before: normalize(fullBefore.slice(startOffset, endOffset))
+      };
+      decorate();
+      await revealBlock(doc, new vscode.Range(start, end));
+      if (followOpening === opening && read(requestPath)?.id === request.id) {
+        write(readyPath, { id: request.id, status: 'ready', marked: markingVisible });
+      }
+    } finally {
+      if (followOpening === opening) followOpening = undefined;
+    }
+  });
   context.subscriptions.push(vscode.commands.registerCommand('trecho.reveal', guarded(async () => {
-    if (!active) throw new Error('Nenhum trecho marcado.');
-    const block = blockIn(active.doc);
+    const target = following || active;
+    if (!target) throw new Error('Nenhum trecho marcado.');
+    const block = markedBlock(target.doc, target);
     if (!block) throw new Error('O trecho mudou fora das linhas marcadas. Reabra a etapa.');
-    await revealBlock(active.doc, block.range);
+    const firstChange = block.fileDiff ? changesFor(target, block).added[0] : undefined;
+    const range = firstChange === undefined ? block.range : target.doc.lineAt(firstChange).range;
+    await revealBlock(target.doc, range);
   })));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.guide', guarded(async () => {
     await vscode.commands.executeCommand(guideId + '.focus');
@@ -624,6 +701,11 @@ function activate(context) {
     markingVisible = next;
     decorate();
   })));
+  context.subscriptions.push(vscode.commands.registerCommand('trecho.stopFollow', () => {
+    following = undefined;
+    followOpening = undefined;
+    decorate();
+  }));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.reflect', guarded(async () => {
     await vscode.commands.executeCommand('trecho.guide');
   })));
@@ -785,17 +867,19 @@ function activate(context) {
   })));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.report', guarded(report)));
   context.subscriptions.push(vscode.commands.registerCommand('trecho.diff', guarded(async () => {
-    if (!active) throw new Error('Abra uma etapa antes de comparar as alterações.');
-    const fileName = path.basename(active.doc.uri.fsPath);
+    const target = following || active;
+    if (!target) throw new Error('Abra uma etapa antes de comparar as alterações.');
+    const fileName = path.basename(target.doc.uri.fsPath);
     const originalUri = vscode.Uri.from({
-      scheme: 'trecho-original', path: `/${active.key}/${fileName}`
+      scheme: 'trecho-original', path: `/${target.key}/${fileName}`
     });
-    const eol = active.doc.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
+    const eol = target.doc.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
     snapshots.set(originalUri.toString(),
-      active.prefix + active.before.replaceAll('\n', eol) + active.suffix);
+      target.fullBefore ?? (target.prefix + target.before.replaceAll('\n', eol) + target.suffix));
+    const selection = markedBlock(target.doc, target)?.range;
     await vscode.commands.executeCommand(
-      'vscode.diff', originalUri, active.doc.uri,
-      `Trecho: antes e depois — ${fileName}`, { preview: true, selection: active.range }
+      'vscode.diff', originalUri, target.doc.uri,
+      `Antes e depois — ${fileName}`, { preview: true, selection }
     );
   })));
   context.subscriptions.push(vscode.window.registerUriHandler({
@@ -807,6 +891,10 @@ function activate(context) {
   }));
   context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(guarded(saved)));
   context.subscriptions.push(vscode.workspace.onDidChangeTextDocument(event => {
+    if (following?.doc.uri.toString() === event.document.uri.toString()) {
+      decorate();
+      return;
+    }
     if (active && event.document.uri.toString() === active.doc.uri.toString()) {
       decorate();
       if (lessonTask(active.task) && !event.document.isDirty) void autoOpen(active.root, true);
@@ -816,7 +904,7 @@ function activate(context) {
   const watchers = new Map();
   const opening = new Set();
   const autoOpen = guarded(async (root, quiet = false, reveal = true) => {
-    if (opening.has(root)) return;
+    if (opening.has(root) || following?.root === root) return;
     const task = taskAt(root);
     if (!task) return;
     const next = task.steps.findIndex((_, index) => !stateAt(root, task, index).approved);
@@ -857,11 +945,23 @@ function activate(context) {
       const name = path.basename(uri.fsPath);
       if (name === 'task.json' || name.startsWith('review-')) void autoOpen(root);
       if (name.startsWith('solution-')) void autoOpen(root, true);
+      if (name === path.basename(followRequest)) void openFollow(root);
     };
     watcher.onDidCreate(onChange);
     watcher.onDidChange(onChange);
     watcher.onDidDelete(onChange);
-    watchers.set(root, watcher);
+    let followWatcher;
+    try {
+      followWatcher = fs.watch(path.join(root, '.trecho'), { persistent: false }, (_event, name) => {
+        if (name === path.basename(followRequest)) void openFollow(root);
+      });
+      followWatcher.on('error', () => followWatcher.close());
+    } catch {
+      // The VS Code watcher can still receive requests on this workspace.
+    }
+    watchers.set(root, { dispose() { watcher.dispose(); followWatcher?.close(); } });
+    const capability = path.join(root, followCapability);
+    if (read(capability)?.protocol !== 1) write(capability, { protocol: 1 });
     await autoOpen(root, true, false);
   }
   const syncFolders = guarded(async () => {
@@ -872,6 +972,10 @@ function activate(context) {
       if (!roots.has(root)) {
         watcher.dispose();
         watchers.delete(root);
+        if (following?.root === root) {
+          following = undefined;
+          decorate();
+        }
         if (active?.root === root) {
           active = undefined;
           decorate();
